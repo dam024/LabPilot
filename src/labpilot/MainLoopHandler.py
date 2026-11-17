@@ -137,7 +137,7 @@ class MainLoop(AppHandler):
         readers_to_stop: List[dr.LiveDataReader] = []
         readers_to_start: List[dr.LiveDataReader] = []
         for reader in self.readers:
-            if self.active_view.has_reader(reader) and (
+            if (self.active_view.has_reader(reader) or reader.always_running) and (
                 (
                     isinstance(
                         reader, dr.StreamDataReader
@@ -179,6 +179,7 @@ class MainLoop(AppHandler):
         # Stop the threads
         for reader in self.readers:
             reader.pause()
+            reader.always_running = False
 
         bgs.BackgroundSaveThread.main().stop()
 

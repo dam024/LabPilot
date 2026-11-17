@@ -2,7 +2,14 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING, List, Tuple
 from PySide6.QtCore import QEvent, QObject, Qt
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QWidget,
+)
 from labpilot.utils import threadSafe
 import numpy as np
 
@@ -135,6 +142,8 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
         self.latest_data: T | None = None
         self.recording_save_index = 0
         self.stream_save_i = 0
+        self.always_running = False
+        """Indicates if the reader must keep running when threads are regularized (see MainLoopHandler.py > MainLoop > regularize_threads)"""
         super().__init__()
 
     @classmethod
@@ -515,10 +524,40 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
                     if reader.is_running
                     else f"Are you sure you wanto to turn ON {reader.name}?"
                 )
-                button = QMessageBox.question(None, f"{reader.name} toggle", message)
+                # Create the message box
+                msg = QMessageBox(None)
+                msg.setIcon(QMessageBox.Icon.Question)
+                msg.setWindowTitle(f"{reader.name} toggle")
+                msg.setText(message)
+                msg.setStandardButtons(
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+                )
+                msg.setDefaultButton(QMessageBox.StandardButton.No)
+
+                # If the reader is not running, add a checkbox to always leave it ON during the current experiment.
+                if not reader.is_running:
+                    checkbox = QCheckBox("Leave ON for this experiment")
+                    checkbox.setChecked(False)
+                    msg.setCheckBox(checkbox)
+                else:
+                    checkbox = None
+
+                button = msg.exec()
+
+                # button = QMessageBox.question(None, f"{reader.name} toggle", message)
+
+                if (
+                    not reader.is_running
+                    and checkbox is not None
+                    and checkbox.isChecked()
+                ):
+                    reader.always_running = True
+
                 if button == QMessageBox.StandardButton.Yes:
                     if reader.is_running:
                         reader.pause()
+                        # Deactivate the always_running, since it shouldn't run anymore...
+                        reader.always_running = False
                     else:
                         reader.start()
 

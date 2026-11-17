@@ -405,6 +405,18 @@ class Test2View(ana.View):
         return [analysis]
 
 
+class Test4View(ana.View):
+    name: str = "ch1"
+
+    def get_analysis(self) -> List[ana.DataAnalysis]:
+        analysis = TestStreamAnalysis()
+
+        # Controls which graphs are visible
+        analysis.plot_streamer_ch1.show = True
+
+        return [analysis]
+
+
 class Test3View(ana.View):
     name: str = "with_param"
 
