@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import unittest
+from labpilot.data_management.local_storage import LocalStorage
 import numpy as np
 
 from labpilot.data_management.background_thread_save import BackgroundSaveThread
@@ -190,3 +191,14 @@ class TestBackgroundSaveThread(tu.UpdatableConfigTest):
                 self.assertTrue(f.exists(), f)
             else:
                 self.assertFalse(f.exists(), f)
+
+
+class TestLocalStorage(tu.UpdatableConfigTest):
+    def test_concurrent_access(self):
+        """Test that the local database can be accessed from one read-write access and multiple read-only"""
+
+        db1 = LocalStorage(write_access=True)
+
+        db2 = LocalStorage(write_access=False)
+        db3 = LocalStorage(write_access=False)
+        db4 = LocalStorage(write_access=False)

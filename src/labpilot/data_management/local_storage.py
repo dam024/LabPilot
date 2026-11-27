@@ -1,5 +1,6 @@
 from typing import Any, Type
-from rocksdict import DbClosedError, Rdict
+from pathlib import Path
+from rocksdict import DbClosedError, Rdict, AccessType
 import os
 
 import logging
@@ -18,13 +19,22 @@ class LocalStorage:
 
     _global = None
 
-    def __init__(self):
+    def __init__(self, write_access: bool):
         """NEVER instantiate this class directly! Always use the `main()` class method!"""
         try:
-            self.db = Rdict(self.location)
+            if write_access or not self.location.exists():
+                self.db = Rdict(str(self.location))
+            else:
+                # self.db = Rdict(self.location, access_type=AccessType.read_only())
+                tmp_db = self.location.parent / "temporary"
+                tmp_db.mkdir(parents=True, exist_ok=True)
+                self.db = Rdict(
+                    str(self.location),
+                    access_type=AccessType.secondary(str(tmp_db)),
+                )
         except Exception:
             logger.error(
-                f"Another instance is probably already running. Please, close it and try again"
+                f"Another instance having write access to the local storage is probably already running. Please, close it and try again"
             )
             exit()
 
@@ -38,10 +48,10 @@ class LocalStorage:
             self.__class__._global = None
 
     @property
-    def location(self) -> str:
-        return os.path.join(
-            config.get("GENERAL", "local_storage_path", fallback=".local_storage"),
-            "preferences",
+    def location(self) -> Path:
+        return (
+            Path(config.get("GENERAL", "local_storage_path", fallback=".local_storage"))
+            / "preferences"
         )
 
     @classmethod
@@ -51,7 +61,9 @@ class LocalStorage:
         NEVER instantiate this class directly. Always use this method!
         """
         if cls._global is None:
-            cls._global = LocalStorage()
+            cls._global = LocalStorage(
+                write_access=config.request_write_local_storage
+            )  # Request Write access only if there is a simulation
 
         return cls._global
 

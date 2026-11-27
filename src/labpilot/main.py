@@ -236,6 +236,7 @@ def main():
         elif args.command == "start":
             # Repeated code...
             config.generalConfig.use_gui = True
+            config.generalConfig.request_write_local_storage = True
             if args.disk_data:
                 config.generalConfig.simulation = True
             loop = MainGUILoop()

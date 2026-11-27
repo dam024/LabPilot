@@ -7,6 +7,8 @@ class GeneralConfig(configparser.ConfigParser):
     simulation: bool = False
     use_gui: bool = False
     _output_dir_data: str | None = None
+    request_write_local_storage: bool = False
+    """Indicates if the local storage must request read and write access (True) or only read (False)"""
 
     @property
     def output_dir(self):
