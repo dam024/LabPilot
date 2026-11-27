@@ -601,7 +601,7 @@ class PyQtBackend(pb.PlotBackend[pg.PlotWidget, PlotItem]):
             self._y_log,
         )
 
-        if transformed is None:
+        if transformed is None or np.any(np.isnan(transformed)):
             return
 
         self.ax.setYRange(
