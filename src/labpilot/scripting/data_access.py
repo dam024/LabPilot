@@ -12,6 +12,8 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+from labpilot._logging import setup_logging
+
 from labpilot import config
 from labpilot.data_management.measurement_information import RecordingInfos
 from labpilot.MainLoopHandler import ScriptingLoopHandler
@@ -124,11 +126,14 @@ def read_data(
     return data
 
 
-def begin_scripting_with(config_path: str | Path):
+def begin_scripting_with(config_path: str | Path, logging_level: int = logging.FATAL):
     # Load the configuration
     config.read(config_path)
     config.simulation = True
     config.use_gui = False
+
+    # Setup the logging
+    logger = setup_logging(level=logging_level)
 
     # Begin the loop
     ScriptingLoopHandler.main().start()
