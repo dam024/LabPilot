@@ -1,4 +1,4 @@
-from labpilot._logging import ConsoleLogger
+from labpilot._logging import ConsoleLogger, setup_logging
 import logging
 from labpilot._config import generalConfig as config
 from labpilot._config import globalState

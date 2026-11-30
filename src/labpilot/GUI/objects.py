@@ -353,6 +353,7 @@ class NumericalValueInput[T: int | float](LabelledWidget):
         text: str,
         # onchange: Optional[Callable[[], bool]] = None,
         increment: int | float = 1.0,
+        log: bool = False,  # Indicates if the slider changes logarithmically the value of the parameter
     ):
         # self.onchange = onchange
 

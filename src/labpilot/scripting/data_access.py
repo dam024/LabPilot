@@ -8,6 +8,11 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 import numpy as np
 
+import sys
+
+# Fix the paths
+sys.path.insert(0, str(os.getcwd()))
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -126,7 +131,9 @@ def read_data(
     return data
 
 
-def begin_scripting_with(config_path: str | Path, logging_level: int = logging.FATAL):
+def begin_scripting_with(
+    config_path: str | Path, logging_level: int = logging.FATAL
+) -> ScriptingLoopHandler:
     # Load the configuration
     config.read(config_path)
     config.simulation = True
@@ -137,6 +144,8 @@ def begin_scripting_with(config_path: str | Path, logging_level: int = logging.F
 
     # Begin the loop
     ScriptingLoopHandler.main().start()
+
+    return ScriptingLoopHandler.main()
 
 
 def get_view[T: View](type: Type[T]) -> T:

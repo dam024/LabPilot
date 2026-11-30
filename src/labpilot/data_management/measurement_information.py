@@ -27,9 +27,16 @@ class Infos:
     def __init__(self) -> None:
         self._values = {}
 
-    def load(self, path: str):
+    def load(self, path: str, filename: str = "info.json"):
+        """
+        Load the parameters
+
+        Args:
+            path (str): Path to the folder containing the parameters
+            filename (str): Name of the file containing the parameters. Important: This is _only_ the name of the file. Use the `path` parameter to specify the path to the folder containing that file!
+        """
         # try:
-        with open(os.path.join(path, "info.json"), "r") as f:
+        with open(os.path.join(path, filename), "r") as f:
             values = json.load(f, object_hook=deserialize)
 
             if values["__type__"] != self.__class__.__name__:
@@ -51,9 +58,15 @@ class Infos:
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), default=serialize)
 
-    def save(self, path_folder: str):
-        """Saves all the informations in the given directory"""
-        path = os.path.join(path_folder, "info.json")
+    def save(self, path_folder: str, filename: str = "info.json"):
+        """
+        Saves all the informations in the given directory
+
+        Args:
+            path (str): Path to the folder containing the parameters
+            filename (str): Name of the file containing the parameters. Important: This is _only_ the name of the file. Use the `path` parameter to specify the path to the folder containing that file!
+        """
+        path = os.path.join(path_folder, filename)
 
         with open(path, "w") as f:
             json.dump(self.to_dict(), f, default=serialize)
