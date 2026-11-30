@@ -83,7 +83,7 @@ class MatplotlibBackend(pb.PlotBackend[Figure, Axes]):
     ) -> pb.Line:
         ax = self._get_axis(right_axis=right_axis)
 
-        l = ax.axhline(y, label=label, color=color, linestyle=linestyle, lw=lw)
+        l = ax.axhline(y, label=label, color=color, linestyle=linestyle, linewidth=lw)
         idx = len(self.lines)
         self.lines.append(l)
         self.update_legend()

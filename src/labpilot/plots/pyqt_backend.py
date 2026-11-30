@@ -404,7 +404,7 @@ class PyQtBackend(pb.PlotBackend[pg.PlotWidget, PlotItem]):
         symbol = None
         if marker is not None:
             conversion_marker = {"*": "star"}
-            symbol = conversion_marker[marker] or symbol
+            symbol = conversion_marker.get(marker, None) or symbol
 
         curve = pg.PlotDataItem(
             np.asarray(x),
