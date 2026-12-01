@@ -24,16 +24,16 @@ import socket
 import time
 from typing import TYPE_CHECKING, Any, Optional
 
-import pyvisa
-
 import logging
+
+from labpilot.visa_instrument import VisaInstrument
 
 logger = logging.getLogger(__name__)
 
 from labpilot import config
 
 
-class SCPIInstrument(ABC):
+class SCPIInstrument(VisaInstrument, ABC):
     """
     Base class for instruments that communicate via SCPI over TCP/IP.
 
@@ -68,7 +68,7 @@ class SCPIInstrument(ABC):
         self.IP = ip
 
         # Initialize Resource Manager
-        self.rm = pyvisa.ResourceManager()
+        super().__init__()
 
     @property
     def is_connected(self) -> bool:
@@ -90,7 +90,7 @@ class SCPIInstrument(ABC):
             bool: True if connection was successful.
         """
         try:
-            self.sds = self.rm.open_resource(f"TCPIP::{self.IP}::INSTR")
+            self.sds = self.connect_scpi(f"TCPIP::{self.IP}::INSTR")
             self.sds.timeout = 5000  # 5s
             self.sds.chunk_size = 20 * 1024 * 1024
             logger.debug(f"Connected to instrument at {self.IP}")
@@ -113,6 +113,8 @@ class SCPIInstrument(ABC):
                 logger.info(f"{self.name} disconnected")
             except Exception as e:
                 logger.warning(f"Error closing socket: {e}")
+
+        super().disconnect()
 
     def send_command(self, command: str) -> str:
         """

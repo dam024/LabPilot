@@ -214,6 +214,14 @@ class MainLoop(AppHandler):
 
             logger.info("Shutdown complete")
 
+            # Shutdown the pyvisa ResourceManager
+            try:
+                import labpilot.visa_instrument
+
+                labpilot.visa_instrument.VisaInstrument._get_main_rm().close()
+            except:
+                pass
+
             # Shutdown global background thread
             if bgs.BackgroundSaveThread.main().is_running:
                 logger.info("Completing data saving...")
