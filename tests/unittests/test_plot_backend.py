@@ -8,6 +8,7 @@ of the PlotBackend abstract class. It tests normal cases, edge cases, and
 from typing import Type, List
 import unittest
 
+from PySide6 import QtWidgets
 import numpy as np
 import tests.utils as tu
 
@@ -41,13 +42,7 @@ class PlotBackendBase[BASE_CLASS_TYPE: pyqt_bd.PyQtBackend | mb.MatplotlibBacken
         self.backend = self.BASE_CLASS()
 
         # Set the warnings as errors
-        np.seterr(all="raise")
-
-        # Ensure QApplication exists for GUI-related operations
-        if QApplication.instance() is None:
-            self.app = QApplication.instance()
-        else:
-            self.app = QApplication.instance()
+        self._old_np_settings = np.seterr(all="raise")
 
         return super().setUp()
 
@@ -60,6 +55,8 @@ class PlotBackendBase[BASE_CLASS_TYPE: pyqt_bd.PyQtBackend | mb.MatplotlibBacken
                 pass
 
         del self.backend
+        # Restore the numpy settings
+        np.seterr(**self._old_np_settings)
         return super().tearDown()
 
     def _reset_config(self):
@@ -563,6 +560,13 @@ class TestPyQtBackend(PlotBackendBase):
 
     BASE_CLASS = pyqt_bd.PyQtBackend
 
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._app = QtWidgets.QApplication.instance()
+        if cls._app is None:
+            cls._app = QtWidgets.QApplication([])
+        return super().setUpClass()
+
     # === PyQtBackend specific tests ===
 
     def test_pyqt_export_format_png(self):
@@ -721,6 +725,10 @@ class TestPlotBackendIntegration(tu.UpdatableConfigTest):
     def setUp(self) -> None:
         """Set up matplotlib backend for integration tests."""
         super().setUp()
+
+        # Set the warnings as errors
+        self._old_np_settings = np.seterr(all="raise")
+
         self.backend = mb.MatplotlibBackend()
 
     def tearDown(self) -> None:
@@ -731,6 +739,10 @@ class TestPlotBackendIntegration(tu.UpdatableConfigTest):
             except Exception:
                 pass
         del self.backend
+
+        # Restore the numpy settings
+        np.seterr(**self._old_np_settings)
+
         return super().tearDown()
 
     def test_full_plot_workflow(self):
