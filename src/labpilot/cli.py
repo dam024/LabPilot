@@ -98,8 +98,18 @@ def project_init(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="LabPilot Administration tools. This command line tool interface allows you to manage your project"
+    # To create a default parser and parse things properly
+    class CustomArgumentParser(argparse.ArgumentParser):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault(
+                "formatter_class",
+                argparse.RawDescriptionHelpFormatter,
+            )
+            super().__init__(*args, **kwargs)
+
+    parser = CustomArgumentParser(
+        description="LabPilot Administration tools. This command line tool interface allows you to manage your project",
+        formatter_class=argparse.RawTextHelpFormatter,
     )
 
     subparsers = parser.add_subparsers(dest="command", help="Specific commands: ")
@@ -160,6 +170,18 @@ def main():
         action="store_true",
         help="If this flag is given, the raw `output_xx.npy` files will NOT be deleted",
     )
+    aggregate_parser.add_argument(
+        "-a",
+        "--all",
+        action="store_true",
+        help="If this flag is used, the aggregation will be performed for both the `output_directory` and the `data_analysis_folder` (see config file)",
+    )
+    aggregate_parser.add_argument(
+        "--max-size",
+        required=False,
+        type=int,
+        help="Maximal size in bytes for the aggregated file. The data will be split in multiple files if the total size exceeds this limit. A value of `-1` indicates no maximal size. The minimum size is the size of a single `output_xx.npy` file. If this parameter is not specify, it will take the value from the config file (Section: GENERAL, option: aggregation_max_file_size) and, if that is not specified either, fallback on the default value of -1",
+    )
 
     # Parse the arguments
     args = parser.parse_args()
@@ -211,6 +233,11 @@ def main():
             if v.lower() == "n":
                 exit()
 
+        # Find the max size
+        MAX_SIZE = args.max_size or config.getint(
+            "GENERAL", "aggregation_max_file_size", fallback=-1
+        )
+
         # Freshly taken data
         if os.path.exists(config.output_dir):
             aggregate.aggregate(
@@ -221,7 +248,7 @@ def main():
 
         # Already saved data
         data_analysis = config.get("GENERAL", "data_analysis_folder")
-        if os.path.exists(data_analysis):
+        if os.path.exists(data_analysis) and args.all:
             aggregate.aggregate(
                 data_analysis,
                 zip_save=zip_save,

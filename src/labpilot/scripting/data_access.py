@@ -90,6 +90,7 @@ def read_data(
     path_template: str,
     zip_save: bool = False,
     delete_detail_outputs: bool = True,
+    max_size: int = -1,
 ) -> np.ndarray:
     """From a recording, aggregate all data from all outputs to create a single file with everything
 
@@ -97,6 +98,7 @@ def read_data(
         path_template (str): Path to one of the "output_%1.npy" file to aggregate
         zip_delete (bool, optional): If `True`, will ZIP all "output_%1.npy" files into a single ZIP file and delete the original files. If `False`, the ZIP file will be deleted if it exists
         delete_detail_outputs (bool, optional): If `True`, all detail output files (output_xx.npy) will be deleted after the aggragation if it was successful
+        max_size (int, optional): Maximum size in bytes for the aggregation file size.  The data will be split in multiple files if they can't be stored in a single file. `-1` indicates that no limit is planned.
 
 
     Returns:
@@ -105,7 +107,9 @@ def read_data(
     direct_file = os.path.join(os.path.dirname(path_template), "data.npy")
     zip_file = os.path.join(os.path.dirname(path_template), "originals.zip")
 
-    data = dr.LiveDataReader.read_reader_data(os.path.dirname(path_template))
+    data = dr.LiveDataReader.read_reader_data(
+        os.path.dirname(path_template), max_size=max_size
+    )
 
     # List all files with the format output_%1.py
     all_files = list(Path(os.path.dirname(path_template)).glob("output_*.npy"))

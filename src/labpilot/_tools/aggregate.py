@@ -3,10 +3,14 @@
 
 You want to run this process to clean data. Since readers can quickly generate thousands of files, moving them can be very slow. This procedure will reduce the number of files by aggregating their data into a single file. 
 
-Important: 
-    The aggregation is realized PER reader and PER recording. 
+Important:
+        The aggregation is realized PER reader and PER recording. 
 
-This program will first aggregate the data from the fresh measurements and also from older, saved measurements. If a recording has already been aggregated, it will be ignored.é
+    This program will first aggregate the data from the fresh measurements and also from older, saved measurements. If a recording has already been aggregated, it will be ignored.
+
+Attributes:
+    logger (TYPE): Description
+    parser (TYPE): Description
 """
 import os
 from pathlib import Path
@@ -58,7 +62,10 @@ parser.add_argument(
 
 
 def aggregate(
-    base_path: str, zip_save: bool = True, delete_detail_outputs: bool = True
+    base_path: str,
+    zip_save: bool = True,
+    delete_detail_outputs: bool = True,
+    max_size: int = -1,
 ):
     """Aggregate all the files that are present inside a given directory.
 
@@ -68,6 +75,7 @@ def aggregate(
         base_path (str): Path where measurement folders will be search recursively
         zip_save (bool, optional): If `True`, all detail output files (output_xx.npy) will be saved into a ZIP file. If `False`, the ZIP file will be deleted if it exists.
         delete_detail_outputs (bool, optional): If `True`, all detail output files (output_xx.npy) will be deleted after the aggragation if it was successful
+        max_size (int, optional): Maximum size in bytes for the aggregation file size. The data will be split in multiple files if they can't be stored in a single file. `-1` indicates that no limit is planned.
     """
     experiment_folders = list_experiment_folders(base_path)
 
@@ -82,13 +90,15 @@ def _aggregate(
     experiment_folders: List[str] | List[Path],
     zip_save: bool = True,
     delete_detail_outputs: bool = True,
+    max_size: int = -1,
 ):
     """Aggregate the measurement data
 
     Args:
-        experiment_folders (List[str]): List of measurement folders that need to be aggregated
+        experiment_folders (List[str] | List[Path]): List of measurement folders that need to be aggregated
         zip_save (bool, optional): If `True`, all detail output files (output_xx.npy) will be saved into a ZIP file. If `False`, the ZIP file will be deleted if it exists.
         delete_detail_outputs (bool, optional): If `True`, all detail output files (output_xx.npy) will be deleted after the aggragation if it was successful
+        max_size (int, optional): Maximum size in bytes for the aggregation file size.  The data will be split in multiple files if they can't be stored in a single file. `-1` indicates that no limit is planned.
     """
     # Go in each folder
     for experiment_path in experiment_folders:
@@ -111,4 +121,5 @@ def _aggregate(
                             path_template,
                             zip_save=zip_save,
                             delete_detail_outputs=delete_detail_outputs,
+                            max_size=max_size,
                         )

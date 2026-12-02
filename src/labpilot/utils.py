@@ -51,6 +51,11 @@ def resample(arr: np.ndarray, every: int):
     return m
 
 
+def get_numpy_array_size(arr: np.ndarray) -> int:
+    """Returns the size of the array in bytes"""
+    return arr.dtype.itemsize * int(np.prod(arr.shape))
+
+
 class AbstractProperties(abc.ABC):
     """This class provides a mecanism to ensure that some properties are declared in subclasses.
 

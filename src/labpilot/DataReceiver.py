@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QWidget,
 )
+from labpilot import utils
 from labpilot.utils import threadSafe
 import numpy as np
 
@@ -726,7 +727,9 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
         bgs.BackgroundSaveThread.addSaveAction(data, path, force_save)
 
     @classmethod
-    def read_reader_data(cls, path: str | Path) -> np.ndarray:
+    def read_reader_data(
+        cls, path: str | Path, progress: bool = True, max_size: int = -1
+    ) -> np.ndarray:
         """
         Loads all the data from a reader folder.
 
@@ -734,8 +737,12 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
 
         Args:
             path (str | Path): Path to the folder containing the data of the reader
+            progress (bool, optional): Indicates if a progress bar must be displayed to show the progress of the loading
+            max_size (int, optional): Maximum size in bytes for the aggregation file size.  The data will be split in multiple files if they can't be stored in a single file. `-1` indicates that no limit is planned.
         """
         direct_file = Path(path) / "data.npy"
+        data_file_counter = 0
+        save_cursor = 0
         data = np.array([])
 
         # List all files with the format output_%1.py
@@ -744,18 +751,44 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
         # Check if it already exists as a single file
         if os.path.exists(direct_file):
             data = np.load(direct_file)
+
+            # Load the extra files (in case data were split)
+            all_data_files = list(Path(path).glob("data_*.npy"))
+            for i in range(len(all_data_files)):
+                data = np.append(data, np.load(Path(path) / f"data_{i}.npy"), axis=1)
         else:
-            for i in tqdm.tqdm(range(len(all_files)), desc="aggregation"):
+            for i in tqdm.tqdm(
+                range(len(all_files)), desc="aggregation", disable=not progress
+            ):
                 data_path = Path(path) / f"output_{i}.npy"
 
                 data_step = np.load(data_path)
-
                 if data.shape == (0,):
                     data = data_step.copy()
                 else:
+                    # Check if the size will overflow. If it does, save the data temporarily and update the cursors
+                    if (
+                        max_size > 0
+                        and utils.get_numpy_array_size(
+                            data[*(slice(None),) * (data.ndim - 1), save_cursor:]
+                        )
+                        + utils.get_numpy_array_size(data_step)
+                        > max_size
+                    ):
+                        # Save the array
+
+                        np.save(
+                            direct_file,
+                            data[*(slice(None),) * (data.ndim - 1), save_cursor:],
+                        )
+                        direct_file = Path(path) / f"data_{data_file_counter}.npy"
+                        data_file_counter += 1
+
+                        save_cursor = data.shape[-1]
+
                     data = np.append(data, data_step, axis=1)
 
-            np.save(direct_file, data)
+            np.save(direct_file, data[*(slice(None),) * (data.ndim - 1), save_cursor:])
 
         return data
 
