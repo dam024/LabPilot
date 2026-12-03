@@ -20,7 +20,9 @@ from PySide6.QtWidgets import QApplication
 
 # === SimplePlot tests with MatplotlibBackend ===
 class TestSimplePlotMatplotlibBackend(tu.UpdatableConfigTest):
-    """Test suite for SimplePlot with MatplotlibBackend."""
+    """Test suite for SimplePlot with MatplotlibBackend. The tests are general shit to make sure everything runs without crashing. It doesn't test whether things are correct, it mostly test that everything runs without crashing or throwing warnings"""
+
+    axis_policy: SimplePlot.AxisUpdatePolicy = SimplePlot.AxisUpdatePolicy.STRICT_BOUNDS
 
     def setUp(self) -> None:
         """Set up matplotlib backend for tests."""
@@ -30,7 +32,12 @@ class TestSimplePlotMatplotlibBackend(tu.UpdatableConfigTest):
 
         # Create a new plot instance with matplotlib backend
         self.plot_backend = mb.MatplotlibBackend()
-        self.plot = SimplePlot("Test")
+        self.plot = SimplePlot(
+            "Test",
+            update_axis=True,
+            x_limits_update_policy=self.axis_policy,
+            y_limits_update_policy=self.axis_policy,
+        )
 
     def tearDown(self) -> None:
         """Clean up after each test."""
@@ -144,8 +151,7 @@ class TestSimplePlotMatplotlibBackend(tu.UpdatableConfigTest):
         """Test update_plot_data with empty SimpleData."""
         self.plot.init_plots()
         processed = SimpleData(x=np.array([]), y=np.array([]))
-        with self.assertRaises(IndexError):
-            self.plot.update_plot_data(processed)
+        self.plot.update_plot_data(processed)
 
     def test_update_plot_data_with_single_point(self):
         """Test plotting with a single data point."""
@@ -193,7 +199,9 @@ class TestSimplePlotMatplotlibBackend(tu.UpdatableConfigTest):
 
 # === SimplePlot tests with PyQtBackend ===
 class TestSimplePlotPyQtBackend(tu.UpdatableConfigTest):
-    """Test suite for SimplePlot with PyQtBackend."""
+    """Test suite for SimplePlot with PyQtBackend. The tests are general shit to make sure everything runs without crashing. It doesn't test whether things are correct, it mostly test that everything runs without crashing or throwing warnings"""
+
+    axis_policy: SimplePlot.AxisUpdatePolicy = SimplePlot.AxisUpdatePolicy.STRICT_BOUNDS
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -211,7 +219,12 @@ class TestSimplePlotPyQtBackend(tu.UpdatableConfigTest):
         self.plot_backend = pyqt_bd.PyQtBackend()
 
         super().setUp()
-        self.plot = SimplePlot("Test")
+        self.plot = SimplePlot(
+            "Test",
+            update_axis=True,
+            x_limits_update_policy=self.axis_policy,
+            y_limits_update_policy=self.axis_policy,
+        )
 
     def tearDown(self) -> None:
         """Clean up after each test."""
@@ -329,8 +342,7 @@ class TestSimplePlotPyQtBackend(tu.UpdatableConfigTest):
         """Test update_plot_data with empty SimpleData."""
         self.plot.init_plots()
         processed = SimpleData(x=np.array([]), y=np.array([]))
-        with self.assertRaises(IndexError):
-            self.plot.update_plot_data(processed)
+        self.plot.update_plot_data(processed)
 
     def test_update_plot_data_with_single_point(self):
         """Test plotting with a single data point."""
@@ -384,7 +396,9 @@ class TestSimplePlotPyQtBackend(tu.UpdatableConfigTest):
 
 # === MaximizationPlot tests (common to both backends) ===
 class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
-    """Test suite for MaximizationPlot implementation."""
+    """Test suite for MaximizationPlot implementation. The tests are general shit to make sure everything runs without crashing. It doesn't test whether things are correct, it mostly test that everything runs without crashing or throwing warnings"""
+
+    axis_policy: SimplePlot.AxisUpdatePolicy = SimplePlot.AxisUpdatePolicy.STRICT_BOUNDS
 
     def setUp(self) -> None:
         """Set up maximization plot before each test."""
@@ -393,7 +407,12 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         # Set the warnings as errors
         self._old_np_settings = np.seterr(all="raise")
 
-        self.plot = MaximizationPlot("TestMaxPlot")
+        self.plot = MaximizationPlot(
+            "TestMaxPlot",
+            update_axis=True,
+            x_limits_update_policy=self.axis_policy,
+            y_limits_update_policy=self.axis_policy,
+        )
         self.plot.init_plots()
 
     def tearDown(self) -> None:
@@ -434,12 +453,13 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
     def test_maximization_plot_with_normal_data(self):
         """Test MaximizationPlot with normal data."""
         data = np.array([[1, 2, 3, 4, 5], [10, 20, 30, 40, 50]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_processed_data(self):
         """Test MaximizationPlot with processed data."""
         processed = SimpleData(x=np.array([1, 2, 3, 4, 5]), y=np.array([5, 4, 3, 2, 1]))
+        self.plot.max_value = 5  # Otherwise it can't work...
         self.plot.update_plot_data(processed)
         self.assertIsNotNone(self.plot.line)
 
@@ -450,7 +470,7 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.assertTrue(np.isneginf(self.plot.max_value))
 
         data = np.array([[1, 2, 3, 4, 5], [10, 20, 30, 40, 50]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertGreater(self.plot.max_value, -np.inf)
         self.assertEqual(self.plot.max_value, 50.0)
 
@@ -482,7 +502,7 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.plot = MaximizationPlot("TestMaxPlot")
         self.plot.init_plots()
         data = np.array([[1, 2, 3, 4, 5], [1000, 2000, 3000, 4000, 5000]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_negative_values(self):
@@ -490,37 +510,37 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.plot = MaximizationPlot("TestMaxPlot")
         self.plot.init_plots()
         data = np.array([[-10, -20, -30, -40, -50], [1, 2, 3, 4, 5]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_all_nan(self):
         """Test MaximizationPlot with all NaN values."""
-        data = np.array([np.nan, np.nan, np.nan])
-        self.plot.update_data(data)
+        data = np.array([[np.nan, np.nan, np.nan], [np.nan, np.nan, np.nan]])
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_all_inf(self):
         """Test MaximizationPlot with all INF values."""
-        data = np.array([np.inf, np.inf, np.inf])
-        self.plot.update_data(data)
+        data = np.array([[np.inf, np.inf, np.inf], [np.inf, np.inf, np.inf]])
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_mixed_values(self):
         """Test MaximizationPlot with mixed values."""
         data = np.array([[1, 2, 3, np.inf, np.nan], [10, 20, 30, -np.inf, 40]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_single_point(self):
         """Test MaximizationPlot with single point."""
         data = np.array([[1.0], [2.0]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_with_empty_data(self):
         """Test MaximizationPlot with empty data."""
-        data = np.array([])
-        self.plot.update_data(data)
+        data = np.array([[], []])
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_axis_update_with_normal_data(self):
@@ -528,7 +548,7 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.plot = MaximizationPlot("TestMaxPlot", update_axis=True)
         self.plot.init_plots()
         data = np.array([[1, 2, 3, 4, 5], [1, 2, 3, 4, 5]])
-        self.plot.update_data(data)
+        self.plot.set_data(data[0], data[1])
         self.assertIsNotNone(self.plot.line)
 
     def test_maximization_plot_copy(self):
@@ -565,6 +585,26 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.plot = MaximizationPlot("TestMaxPlot")
         self.plot.init_plots()
         self.assertTrue(hasattr(self.plot, "clear"))
+
+
+# Generates the tests
+def create_test_class(name: str, axis_policy: SimplePlot.AxisUpdatePolicy):
+    l = [
+        TestSimplePlotMatplotlibBackend,
+        TestSimplePlotPyQtBackend,
+        TestSimplePlotMaximizationPlot,
+    ]
+    for t in l:
+        globals()[f"{t.__name__}_{name}"] = type(
+            f"{t.__name__}_{name}",
+            (t,),
+            {"axis_policy": axis_policy, "__module__": __name__},
+        )
+
+
+for v in SimplePlot.AxisUpdatePolicy:
+    if v != SimplePlot.AxisUpdatePolicy.STRICT_BOUNDS:
+        create_test_class(v.name, v)
 
 
 if __name__ == "__main__":

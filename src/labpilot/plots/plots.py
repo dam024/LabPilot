@@ -117,36 +117,39 @@ class GraphSet(Generic[Data], ABC):
         self, ax: pb.PlotBackend, x_data: np.ndarray, y_data: np.ndarray
     ):
         """Update the axis limits of a plot"""
-        match self.x_limits_update_policy:
-            case self.AxisUpdatePolicy.STRICT_BOUNDS:
-                ax.set_xlim(x_data[0], x_data[-1])
-            case self.AxisUpdatePolicy.CENTERED_AROUND_ZERO:
-                b = np.nan_to_num(np.nanmax(abs(x_data)) or 1.0, nan=1.0)
-                ax.set_xlim(-b, b)
-            case self.AxisUpdatePolicy.FROM_ZERO:
-                m = min(np.nanmin(x_data), 0)
-                M = max(np.nanmax(x_data), 0)
-                ax.set_ylim(m, M)
-            case _:
-                raise NotImplementedError(
-                    f"Unimplemented AxisUpdatePolicy `{self.AxisUpdatePolicy.__class__.__name__}.{self.x_limits_update_policy.name}`"
-                )
-        factor = 0.1
-        match self.y_limits_update_policy:
-            case self.AxisUpdatePolicy.STRICT_BOUNDS:
-                ax.set_ylim(np.nanmin(y_data) or -1, np.nanmax(y_data) or 1)
-            case self.AxisUpdatePolicy.CENTERED_AROUND_ZERO:
-                b = np.nan_to_num(np.nanmax(abs(y_data)) or 1.0, nan=1.0)
-                b += 2 * b * factor  # Add some margin to see the signal anyway...
-                ax.set_ylim(-b, b)
-            case self.AxisUpdatePolicy.FROM_ZERO:
-                m = min(np.nanmin(y_data), 0)
-                M = max(np.nanmax(y_data), 0)
-                ax.set_ylim(m, M)
-            case _:
-                raise NotImplementedError(
-                    f"Unimplemented AxisUpdatePolicy `{self.AxisUpdatePolicy.__class__.__name__}.{self.x_limits_update_policy.name}`"
-                )
+        if len(x_data) > 0:
+            match self.x_limits_update_policy:
+                case self.AxisUpdatePolicy.STRICT_BOUNDS:
+                    # ax.set_xlim(x_data[0], x_data[-1])
+                    ax.set_xlim(np.nanmin(x_data) or -1, np.nanmax(x_data) or 1)
+                case self.AxisUpdatePolicy.CENTERED_AROUND_ZERO:
+                    b = np.nan_to_num(np.nanmax(abs(x_data)) or 1.0, nan=1.0)
+                    ax.set_xlim(-b, b)
+                case self.AxisUpdatePolicy.FROM_ZERO:
+                    m = min(np.nanmin(x_data), 0)
+                    M = max(np.nanmax(x_data), 0)
+                    ax.set_xlim(m, M)
+                case _:
+                    raise NotImplementedError(
+                        f"Unimplemented AxisUpdatePolicy `{self.AxisUpdatePolicy.__class__.__name__}.{self.x_limits_update_policy.name}`"
+                    )
+        if len(y_data) > 0:
+            factor = 0.1
+            match self.y_limits_update_policy:
+                case self.AxisUpdatePolicy.STRICT_BOUNDS:
+                    ax.set_ylim(np.nanmin(y_data) or -1, np.nanmax(y_data) or 1)
+                case self.AxisUpdatePolicy.CENTERED_AROUND_ZERO:
+                    b = np.nan_to_num(np.nanmax(abs(y_data)) or 1.0, nan=1.0)
+                    b += 2 * b * factor  # Add some margin to see the signal anyway...
+                    ax.set_ylim(-b, b)
+                case self.AxisUpdatePolicy.FROM_ZERO:
+                    m = min(np.nanmin(y_data), 0)
+                    M = max(np.nanmax(y_data), 0)
+                    ax.set_ylim(m, M)
+                case _:
+                    raise NotImplementedError(
+                        f"Unimplemented AxisUpdatePolicy `{self.AxisUpdatePolicy.__class__.__name__}.{self.x_limits_update_policy.name}`"
+                    )
 
     @abstractmethod
     def pre_process_data(self, raw_data: np.ndarray) -> Data:

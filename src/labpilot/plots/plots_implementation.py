@@ -81,9 +81,10 @@ class SimplePlot(GraphSet):
         self, processed_data: SimpleData
     ) -> Iterable[pb.Line | pb.Text]:
         self.line.set_data(processed_data.x, processed_data.y)
-        self.text_box.set_text(
-            f"avg: {np.nanmean(processed_data.y):.2f}\ncur: {processed_data.y[-1] or np.nan:.2f}"
-        )
+        if len(processed_data.y) > 0:
+            self.text_box.set_text(
+                f"avg: {np.nanmean(processed_data.y):.2f}\ncur: {processed_data.y[-1] or np.nan:.2f}"
+            )
 
         if self.update_axis:
             self.update_axis_limits(self.figure, processed_data.x, processed_data.y)
@@ -136,6 +137,46 @@ class GeneralPlot(GraphSet):
     def set_data(self, data: np.ndarray):
         d = GeneralData(data)
         self.update_plot_data(d)
+
+
+class ProcessedGeneralPlot[T](GraphSet):
+    def __init__(
+        self,
+        name: str,
+        # ax: List[Axes],
+        prepare_plot: Callable[[pb.PlotBackend], None],
+        udpate_data: Callable[[T], Iterable[pb.Line | pb.Text]],
+        **kwags,
+    ) -> None:
+        """This class represents the base plot that can be done. It will just plot a single curve on a plot
+
+        Args:
+            update_axis (bool, optional): Indicates if the axis must be adapted automatically
+        """
+        self._prepare_plot = prepare_plot
+        self._update_data = udpate_data
+        super().__init__(name=name, **kwags)
+
+    @classmethod
+    def create_figure(cls) -> pb.PlotBackend:
+        return UsePlotBackend()
+
+    def pre_process_data(self, raw_data: np.ndarray) -> T:
+        raise NotImplementedError("You should not call this method!")
+        return GeneralData(raw_data)
+
+    def prepare_plot(self, figure: pb.PlotBackend):
+        self._prepare_plot(figure)
+
+    def update_plot_data(self, processed_data: T) -> Iterable[pb.Line | pb.Text]:
+        it = self._update_data(processed_data)
+
+        self.figure.set_auto_axis()
+
+        return it
+
+    def set_data(self, data: T):
+        self.update_plot_data(data)
 
 
 class MaximizationPlot(SimplePlot, params.GUIParametrable):
@@ -215,7 +256,10 @@ class MaximizationPlot(SimplePlot, params.GUIParametrable):
 
     def set_data(self, x: np.ndarray, y: np.ndarray):
         # Update maximum value when new data come
-        self.max_value = max(np.nanmax(y), self.max_value)
+
+        if len(y) > 0 and not np.all(np.isnan(y)):
+            m = np.nanmax(y)
+            self.max_value = max(m, self.max_value)
         return super().set_data(x, y)
 
     ## Parameters
