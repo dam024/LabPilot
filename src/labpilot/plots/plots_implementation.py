@@ -128,6 +128,9 @@ class GeneralPlot(GraphSet):
     def update_plot_data(
         self, processed_data: GeneralData
     ) -> Iterable[pb.Line | pb.Text]:
+        # Don't set the data if the plot is not shown! -> The plot doesn't get initialized and, as a consequence, errors can happen!!!
+        if not self.show:
+            return ()
         it = self._update_data(processed_data)
 
         self.figure.set_auto_axis()
@@ -169,6 +172,9 @@ class ProcessedGeneralPlot[T](GraphSet):
         self._prepare_plot(figure)
 
     def update_plot_data(self, processed_data: T) -> Iterable[pb.Line | pb.Text]:
+        # Don't set the data if the plot is not shown! -> The plot doesn't get initialized and, as a consequence, errors can happen!!!
+        if not self.show:
+            return ()
         it = self._update_data(processed_data)
 
         self.figure.set_auto_axis()
