@@ -763,10 +763,16 @@ class BindingSupport:
             This is called automatically when the object is garbage collected
             via weakref.finalize.
         """
+        logger.debug(
+            f"Exit and save bindings for {self.__class__.__name__}: {config.use_gui}, {self.__binding_instantiated__}, {config.request_write_local_storage}"
+        )
         if config.use_gui and self.__binding_instantiated__:
             db = LocalStorage.main()
 
             for name, binding in self._bindings.items():
+                logger.debug(
+                    f"Save Binding Value: {self.__class__.__name__}.{name}: {binding.auto_db_save}, {config.simulation}, {binding.simulation_db_save} -> {getattr(self, name).get()}"
+                )
                 if (binding.auto_db_save and not config.simulation) or (
                     binding.simulation_db_save and config.simulation
                 ):
