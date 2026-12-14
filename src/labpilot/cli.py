@@ -1,4 +1,23 @@
-"""Command line interface for project management"""
+"""Command line interface for project management.
+
+This module implements the ``labpilot`` command line tool, which provides the
+following sub-commands:
+
+- ``labpilot init``: initialize a new LabPilot project in the current working
+  directory (see :func:`project_init`). Creates a ``main.py`` entry point, a
+  ``config.ini`` and copies the example source files into a ``src/`` folder.
+- ``labpilot update``: upgrade the installed ``labpilot`` package to its latest
+  version (see :func:`labpilot._tools.updates.update`).
+- ``labpilot version``: print the currently installed version of LabPilot.
+- ``labpilot aggregate``: aggregate the raw ``output_xx.npy`` files produced by
+  the readers into a single ``data.npy`` per recording (see
+  :mod:`labpilot._tools.aggregate`). This should be run regularly to keep the
+  data folders manageable, since readers can quickly generate thousands of files.
+
+The entry point is :func:`main`, which parses the arguments with ``argparse``
+and dispatches to the corresponding implementation.
+"""
+
 import argparse
 import os
 from pathlib import Path
@@ -35,6 +54,12 @@ if __name__ == "__main__":
     main()
 
 """
+"""Template for the ``main.py`` file created by :func:`project_init`.
+
+The ``!!DESC!!`` placeholder is replaced by the user-provided project
+description, which is exposed to the application through the
+``LABPILOT_PROJECT_DESCRIPTION`` environment variable.
+"""
 
 
 def project_init(
@@ -43,9 +68,39 @@ def project_init(
     source_files: str | None = None,
     force: bool = False,
 ) -> bool:
-    """Initialize a project in the current working directory"""
+    """Initialize a project in the current working directory
+
+    Creates the standard project layout:
+
+    - ``main.py``: the application entry point, generated from the
+      :data:`CODE_MAIN_PY` template with the project description embedded,
+    - ``config.ini``: copied from the packaged example configuration,
+    - ``src/``: folder containing the example Python source files shipped with
+      the package (or with ``source_files``),
+    - ``tests/``: empty package folder with an ``__init__.py``.
+
+    Args:
+        path: Root folder of the project. Defaults to ``""`` (the current
+            working directory).
+        desc: Description of the project, embedded in the generated ``main.py``
+            as ``LABPILOT_PROJECT_DESCRIPTION``. If ``None``, the user is
+            prompted for it interactively.
+        source_files: Folder from which the example ``.py`` files are copied
+            into ``src/``. If ``None``, the files packaged with LabPilot
+            (``labpilot_data``) are used.
+        force: If ``False`` (the default) and a ``main.py`` already exists in
+            ``path``, nothing is created and ``False`` is returned. If ``True``,
+            existing files are overwritten -- use with care, this can lead to
+            data loss.
+
+    Returns:
+        bool: ``True`` if the project was initialized, ``False`` if the
+            initialization was skipped because ``main.py`` already exists and
+            ``force`` is ``False``.
+    """
 
     def create_file(path: Path, content: str):
+        """Write ``content`` to ``path``, creating/overwriting the file."""
         with open(path, "w+") as f:
             f.write(content)
 
@@ -98,9 +153,38 @@ def project_init(
 
 
 def main():
+    """Entry point of the ``labpilot`` command line tool.
+
+    Parses the command line (see the module docstring for the list of
+    sub-commands), sets up logging at ``INFO`` level and dispatches to the
+    corresponding implementation:
+
+    - ``init``: calls :func:`project_init` (with ``--force`` when requested)
+      and reports the result.
+    - ``update``: upgrades the installed package via
+      :func:`labpilot._tools.updates.update`; unless ``--force`` is given, the
+      user is asked for confirmation first.
+    - ``version``: prints the installed LabPilot version.
+    - ``aggregate``: reads the given configuration file, resolves the maximum
+      aggregated file size (``--max-size`` flag, falling back on the
+      ``aggregation_max_file_size`` config option, itself falling back on
+      ``-1`` = no limit) and aggregates the freshly recorded data
+      (``config.output_dir``) and, with ``--all``, the already archived data
+      (``data_analysis_folder``). When the raw ``output_xx.npy`` files are
+      deleted without keeping a ZIP archive, the user is asked for confirmation.
+
+    Exits with an error message for unknown commands.
+    """
     # To create a default parser and parse things properly
     class CustomArgumentParser(argparse.ArgumentParser):
+        """Argument parser that preserves the formatting of help descriptions.
+
+        Uses :class:`argparse.RawDescriptionHelpFormatter` by default so that
+        multi-line ``description``/``help`` strings keep their layout.
+        """
+
         def __init__(self, *args, **kwargs):
+            """Create the parser, defaulting to the raw-description formatter."""
             kwargs.setdefault(
                 "formatter_class",
                 argparse.RawDescriptionHelpFormatter,

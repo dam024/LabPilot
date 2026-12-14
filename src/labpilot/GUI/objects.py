@@ -53,13 +53,33 @@ from labpilot import config
 
 
 class Widget:
+    """Base wrapper for a Qt widget.
+
+    Holds the underlying `QWidget` and exposes helpers shared by all the
+    GUI objects used to build the parameter panels.
+    """
+
     def __init__(self, widget: QWidget) -> None:
+        """Create the wrapper.
+
+        Args:
+            widget (QWidget): Widget wrapped by this object
+        """
         self._widget = widget
 
     def get_widget(self) -> QWidget:
+        """Return the underlying `QWidget`."""
         return self._widget
 
     def show_context_menu(self, context_menu: QMenu):
+        """Create a callback that shows a given context menu at the requested position.
+
+        Args:
+            context_menu (QMenu): Menu to show
+
+        Returns:
+            Callable: Callback taking the position at which the menu must be shown
+        """
         def _wrapper(position):
             context_menu.exec_(position)
 
@@ -70,7 +90,18 @@ class Widget:
 # Graph Canvas Wrapper
 # --------------------------------------------------
 class GraphCanvas(Widget):
+    """Canvas showing the plots of a `plots.GraphSet`.
+
+    Handles the live update of the plots and provides a context menu to save them.
+    """
+
     def __init__(self, parent: QWidget, graph: plots.GraphSet):
+        """Create the canvas and show the plots of `graph`.
+
+        Args:
+            parent (QWidget): Parent widget
+            graph (plots.GraphSet): Set of plots to show
+        """
         self.graph = graph
 
         self.graph.init_plots()
@@ -88,20 +119,24 @@ class GraphCanvas(Widget):
         super().__init__(self.canvas)
 
     def add_context_menu(self):
+        """Create the context menu with the actions to interact with the plots."""
         self.context_menu = QMenu()
 
         save_action = self.context_menu.addAction("Save Plot")
         save_action.triggered.connect(self.save_plot)
 
     def update_plot(self):
+        """Refresh the canvas to show the current state of the plots."""
         # self.canvas.draw_idle()
         self.graph.figure.update_canvas(self.canvas)
         self.frame += 1
 
     def destroy(self):
+        """Remove the canvas from the widget hierarchy."""
         self.canvas.deleteLater()
 
     def save_plot(self):
+        """Ask the user for a file path and save the plots to it."""
         initial_path = os.path.join(
             os.getcwd(),
             config.output_dir_plots,
@@ -122,12 +157,25 @@ T = TypeVar("T", bound=QWidget)
 
 
 class LabelledWidget[T: QWidget](Widget):
+    """Base class combining a descriptive label with an input widget.
+
+    The label is placed before the widget in a grid layout, so that all the
+    labels of the same panel are aligned.
+    """
+
     def __init__(
         self,
         parent: QWidget,
         widget: T,
         label: str,
     ):
+        """Create the labelled widget.
+
+        Args:
+            parent (QWidget): Parent widget
+            widget (T): Widget to place after the label
+            label (str): Text to place before the widget and indicate what is shown
+        """
         self.container = QFrame(parent)
 
         layout = QGridLayout(self.container)
@@ -146,6 +194,8 @@ class LabelledWidget[T: QWidget](Widget):
 
 
 class Label(LabelledWidget):
+    """Read-only label showing a text, optionally bound to a `CBinding`."""
+
     def __init__(
         self, parent: QWidget, label: str, text: str | CBinding[str | None]
     ) -> None:
@@ -166,16 +216,19 @@ class Label(LabelledWidget):
         super().__init__(parent, self.label_wg, label)
 
     def setText(self, text: str | None):
+        """Set the text of the label, showing an empty string if `text` is `None`."""
         self.label_wg.setText("" if text is None else text)
 
 
 class Entry(LabelledWidget):
+    """Line edit showing an editable text, optionally bound to a `CBinding`."""
+
     def __init__(self, parent: QWidget, label: str, text: str | CBinding[str]) -> None:
-        """Creates a new Label to show a given text
+        """Creates a new line edit to show and edit a given text
 
         Args:
             label (str): To place before the widget and indicate what is shown
-            text (str | CBinding[str]): Value of the Label
+            text (str | CBinding[str]): Value of the line edit
         """
 
         self.label_wg = QLineEdit(parent=parent)
@@ -194,16 +247,33 @@ class Entry(LabelledWidget):
         super().__init__(parent, self.label_wg, label)
 
     def setText(self, text: str | None):
+        """Set the text of the line edit, showing an empty string if `text` is `None`."""
         self.label_wg.setText("" if text is None else text)
 
 
 def is_list[T](x: List[T] | List[Tuple[T, str]]) -> TypeGuard[List[T]]:
+    """Indicates if `x` is a plain list of strings.
+
+    Args:
+        x: Object to check
+
+    Returns:
+        TypeGuard: True if `x` is a list whose items are all strings
+    """
     return isinstance(x, list) and all(isinstance(item, str) for item in x)
 
 
 def is_tuple_list[
     T
 ](x: List[T] | List[Tuple[T, str]]) -> TypeGuard[List[Tuple[T, str]]]:
+    """Indicates if `x` is a list of `(value, text)` pairs.
+
+    Args:
+        x: Object to check
+
+    Returns:
+        TypeGuard: True if `x` is a list of tuples of length 2 with a string as second element
+    """
     return isinstance(x, list) and all(
         isinstance(item, tuple) and len(item) == 2
         # and isinstance(item[0], T)
@@ -213,6 +283,8 @@ def is_tuple_list[
 
 
 class Combobox[T: str | Enum](LabelledWidget):
+    """Dropdown to select among a list of values, optionally bound to a `CBinding`."""
+
     def __init__(
         self,
         parent: QWidget,
@@ -220,6 +292,15 @@ class Combobox[T: str | Enum](LabelledWidget):
         values: List[T] | Type[T] | List[Tuple[T, str]],
         current_value: Optional[T] | CBinding[T],
     ):
+        """Creates a new combobox to select among a list of values.
+
+        Args:
+            parent (QWidget): Parent widget
+            label (str): To place before the widget and indicate what is shown
+            values: Values to show in the combobox, either a list of values,
+                an `Enum` class or a list of `(value, text)` pairs
+            current_value: Initial value of the combobox, either a value or a binding
+        """
         # Compute a list with pair of (value, text). This is much more convenient to have a uniformized data structure...
         self._uniformize_values(values)
 
@@ -306,12 +387,21 @@ class Combobox[T: str | Enum](LabelledWidget):
 
 
 class Switch(LabelledWidget):
+    """Checkbox widget to toggle a boolean value."""
+
     def __init__(
         self,
         parent: QWidget,
         label: str,
         current_value: bool | CBinding[bool],
     ):
+        """Create the switch.
+
+        Args:
+            parent (QWidget): Parent widget
+            label (str): To place before the widget and indicate what is shown
+            current_value: Initial value of the switch, either a value or a binding
+        """
         self.switch = QCheckBox()
         self.current_value = current_value
 
@@ -329,9 +419,15 @@ class Switch(LabelledWidget):
         super().__init__(parent, self.switch, label)
 
     def set_value(self, value: bool):
+        """Set the state of the switch.
+
+        Args:
+            value (bool): New state of the switch
+        """
         self.switch.setChecked(value)
 
     def value(self) -> bool:
+        """Return the current state of the switch."""
         return self.switch.isChecked()
 
 
@@ -355,6 +451,18 @@ class NumericalValueInput[T: int | float](LabelledWidget):
         increment: int | float = 1.0,
         log: bool = False,  # Indicates if the slider changes logarithmically the value of the parameter
     ):
+        """Create the widget to ask the user for a numerical value.
+
+        Args:
+            parent (QWidget): Parent widget
+            from_ (int | float): Minimum value of the parameter
+            to (int | float): Maximum value of the parameter
+            value: Initial value of the parameter, either a value or a binding
+            text (str): To place before the widget and indicate what is shown
+            increment (int | float): Step between two values
+            log (bool): Indicates if the slider must change the value of the
+                parameter logarithmically (currently not used)
+        """
         # self.onchange = onchange
 
         frame = QFrame()
@@ -411,16 +519,19 @@ class NumericalValueInput[T: int | float](LabelledWidget):
             )
 
     def _value_from_slider(self, slider_value: int) -> T:
+        """Convert a slider position to the corresponding parameter value."""
         ratio = slider_value / self.nb_values
         return (
             self.min_value + slider_value * self.increment
         )  # self.min_value + ratio * (self.max_value - self.min_value)
 
     def _slider_from_value(self, value: T) -> int:
+        """Convert a parameter value to the corresponding slider position."""
         v = value.get() if isinstance(value, CBinding) else value
         return int(round((v - self.min_value) / self.increment))
 
     def _set_slider_from_value(self, value: T):
+        """Set the slider position for a given value, without emitting signals."""
         ratio = self._slider_from_value(value)
 
         self.slider.blockSignals(True)
@@ -428,6 +539,7 @@ class NumericalValueInput[T: int | float](LabelledWidget):
         self.slider.blockSignals(False)
 
     def _on_slider_changed(self, slider_value: int):
+        """Update the spinbox when the slider changes."""
         value = self._value_from_slider(slider_value)
 
         self.spinbox.blockSignals(True)
@@ -442,10 +554,12 @@ class NumericalValueInput[T: int | float](LabelledWidget):
         # self.value_changed.emit(self.spinbox.value())
 
     def _on_spinbox_changed(self, value: T):
+        """Update the slider when the spinbox changes."""
         self._set_slider_from_value(value)
         # self.value_changed.emit(value)
 
     def _set_value(self, value: T):
+        """Update both inputs for a given value, without emitting signals."""
         self.spinbox.blockSignals(True)
         self.slider.blockSignals(True)
 
@@ -456,13 +570,23 @@ class NumericalValueInput[T: int | float](LabelledWidget):
         self.spinbox.blockSignals(False)
 
     def value(self):
+        """Return the current value of the spinbox."""
         return self.spinbox.value()
 
 
 class ButtonWidget(Widget):
+    """Push button that calls an action when clicked."""
+
     def __init__(
         self, parent: QWidget, text: str | CBinding[str], action: Callable[[], Any]
     ):
+        """Create the button.
+
+        Args:
+            parent (QWidget): Parent widget
+            text: Text of the button, either a value or a binding
+            action (Callable[[], Any]): Callback to call when the button is clicked
+        """
         if isinstance(text, CBinding):
             self.btn = QPushButton(text.get(), parent)
 
@@ -476,6 +600,8 @@ class ButtonWidget(Widget):
 
 
 class GUILogArea(Widget):
+    """Read-only text area showing the log messages of the application."""
+
     COLORS = {
         "DEBUG": "dodgerblue",
         "INFO": "green",
@@ -485,6 +611,11 @@ class GUILogArea(Widget):
     }
 
     def __init__(self, parent: QWidget):
+        """Create the log area.
+
+        Args:
+            parent (QWidget): Parent widget
+        """
         super().__init__(parent)
 
         self.text = QTextEdit(parent)
@@ -500,6 +631,14 @@ class GUILogArea(Widget):
         end: str = "\n",
         color: str = "black",
     ):
+        """Append a log message to the text area.
+
+        Args:
+            level (int): Logging level of the message
+            message (str): Message to show
+            end (str): String added at the end of the message
+            color (str): Color used to show the message
+        """
         if self.text is None:
             return
 

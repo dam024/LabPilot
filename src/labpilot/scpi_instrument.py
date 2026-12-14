@@ -1,5 +1,4 @@
-"""
-Common SCPI instrument functionality for TCP/IP-based instrument communication.
+"""Common SCPI instrument functionality for TCP/IP-based instrument communication.
 
 This module provides a base class `SCPIInstrument` that handles the common
 interaction with SCPI-compatible instruments over TCP/IP socket connections.
@@ -8,14 +7,17 @@ The class is designed to be inherited by specific instrument readers (like
 `OscilloscopeReader` and `TemperatureHumidityReader`) and provides the
 following functionality:
 
-- TCP/IP socket connection management
+- TCP/IP connection management through the shared PyVISA resource manager
+  (the resource is opened as ``TCPIP::<ip>::INSTR`` with an exclusive lock)
 - SCPI command sending and response receiving
 - Timeout handling
 - Command newline termination
 - Resource cleanup on disconnection
 
-This class does NOT depend on PyVISA and uses native Python socket operations
-over TCP/IP.
+Transport is handled by PyVISA: this class inherits from
+:class:`labpilot.visa_instrument.VisaInstrument` and uses its
+``connect_scpi`` helper to open the underlying message-based resource, which is
+stored on the instance as ``self.sds``.
 """
 
 from __future__ import annotations
@@ -40,17 +42,23 @@ class SCPIInstrument(VisaInstrument, ABC):
     This class handles the common functionality for interacting with
     SCPI-compatible instruments connected via Ethernet (TCP/IP). It provides:
 
-    - Socket connection management (connect/disconnect)
+    - Connection management (connect/disconnect) through the shared PyVISA
+      resource manager inherited from :class:`labpilot.visa_instrument.VisaInstrument`
     - SCPI command sending with proper newline termination
     - Response reading (for queries like "?")
     - Timeout handling
     - Resource cleanup
 
     Attributes:
-        IP (str): The IP address of the instrument.
-        PORT (int): The TCP port of the instrument.
-        SOCKET (Optional[socket.socket]): The underlying TCP socket.
-        TIMEOUT (int): Command timeout in milliseconds.
+        name: Friendly name of the instrument, used to refer to it during
+            execution of the program (logs, GUI labels, metadata).
+        IP: The IP address of the instrument.
+        TIMEOUT: Declared command timeout in milliseconds. Note: ``connect()``
+            currently hard-codes a 5-second timeout on the underlying VISA
+            resource and does not read this attribute.
+        sds: The underlying PyVISA message-based resource (the open
+            connection). ``None`` when the instrument is not connected; it is
+            assigned by :meth:`connect` and cleared by :meth:`disconnect`.
     """
 
     IP: str
@@ -84,10 +92,15 @@ class SCPIInstrument(VisaInstrument, ABC):
         """
         Establish connection to the instrument.
 
-        Creates a TCP socket and connects to the instrument's IP and port.
+        Opens the instrument as the VISA resource ``TCPIP::<IP>::INSTR`` with
+        exclusive access (see
+        :meth:`labpilot.visa_instrument.VisaInstrument.connect_scpi`), then
+        configures the resource timeout and chunk size.
 
         Returns:
-            bool: True if connection was successful.
+            bool: True if connection was successful. On failure the error is
+                logged, ``self.sds`` is left as ``None`` and ``False`` is
+                returned (the exception is not propagated).
         """
         try:
             self.sds = self.connect_scpi(f"TCPIP::{self.IP}::INSTR")
@@ -104,24 +117,31 @@ class SCPIInstrument(VisaInstrument, ABC):
         """
         Close the connection to the instrument and clean up resources.
 
-        Closes the socket if it exists.
+        Closes the underlying VISA resource if it exists and resets
+        ``self.sds`` to ``None``. The shared PyVISA resource manager is
+        deliberately left open (it is closed once at application shutdown by
+        ``labpilot.MainLoopHandler``).
         """
         if self.sds:
             try:
-                self.sds.close()
+                super().disconnect()
                 self.sds = None
                 logger.info(f"{self.name} disconnected")
             except Exception as e:
                 logger.warning(f"Error closing socket: {e}")
 
-        super().disconnect()
-
     def send_command(self, command: str) -> str:
         """
         Send an SCPI command to the instrument and optionally read the response.
 
-        SCPI commands are sent as newline-terminated strings. Queries (ending with '?')
-        or commands expecting a response will have their response read and returned.
+        SCPI commands are sent as newline-terminated strings. Commands that are
+        expected to return data are detected heuristically: any command
+        containing ``"?"`` or ending with ``"DAT2"`` is treated as a query and
+        its response is read and returned; all other commands are treated as
+        fire-and-forget.
+
+        If the instrument is not connected, the command is silently ignored and
+        an empty string is returned.
 
         Args:
             command: The SCPI command to send (without newline).
@@ -133,6 +153,7 @@ class SCPIInstrument(VisaInstrument, ABC):
         Raises:
             socket.timeout: If the command or response times out.
             ConnectionError: If the connection is lost during communication.
+                The instrument is disconnected in that case.
         """
         if self.sds is None or not self.is_connected:
             return ""
