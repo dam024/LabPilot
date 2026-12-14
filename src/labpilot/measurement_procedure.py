@@ -350,8 +350,22 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
         for reader in self.readers:
             reader.clear()
 
+        # Clear all the plots data
+        for plot in self.graphs:
+            plot.clear()
+
         pool = self._treat_procedure()
         MeasurementProcedure.running_threadpool = pool
+
+    @classmethod
+    def join(cls):
+        """Waits for the currently running procedure to be completed
+
+        Note:
+            Since only one procedure can run at a time, this may not correspond to the currently running one!
+        """
+        if MeasurementProcedure.running_threadpool is not None:
+            MeasurementProcedure.running_threadpool.shutdown(wait=True)
 
     @concurrently
     def _treat_procedure(self, **kwargs):

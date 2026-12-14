@@ -73,6 +73,10 @@ class GraphSet(Generic[Data], ABC):
         """Returns the filename for a given file"""
         return self.name + "." + self.figure.default_extension
 
+    @property
+    def initialized(self) -> bool:
+        return hasattr(self, "figure")
+
     def update_data(self, data: np.ndarray):
         """Receive the new data and handle them to update the plots"""
         if self.show:

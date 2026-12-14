@@ -133,7 +133,7 @@ class VisaInstrument:
         self.resource = cast(pyvisa.resources.MessageBasedResource, instrument)
         return self.resource
 
-    def disconnect(self, resource: pyvisa.Resource):
+    def disconnect(self):
         """Close a VISA resource opened with :meth:`connect_scpi`.
 
         The resource is cleared (flushing any pending operation) and then closed.
@@ -149,9 +149,9 @@ class VisaInstrument:
         # if len(self.rm.list_opened_resources()) > 0:
         #    self.rm.close()
         try:
-            resource.clear()
+            self.resource.clear()
         finally:
-            resource.close()
+            self.resource.close()
 
     def update_ports(self):
         """Refresh the list of available VISA resources in the GUI.

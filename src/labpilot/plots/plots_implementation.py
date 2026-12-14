@@ -68,8 +68,8 @@ class SimplePlot(GraphSet):
         self.ylabel = ylabel
         self.xlim = xlim
         self.ylim = ylim
-        self.xscale = xscale
-        self.yscale = yscale
+        self.xscale: Literal["log", "linear"] = xscale
+        self.yscale: Literal["log", "linear"] = yscale
         self.update_axis = update_axis
         super().__init__(name=name, **kwargs)
 
@@ -236,7 +236,12 @@ class GeneralPlot(GraphSet):
 
         Returns:
             The plot elements returned by the update callback
+
+        Note:
+            This method guarantees that the data are updated only if the plot has been initialized to prevent exception because some variables may not have been initialized
         """
+        if not self.initialized:
+            return ()
         it = self._update_data(processed_data)
 
         self.figure.set_auto_axis()
@@ -320,7 +325,12 @@ class ProcessedGeneralPlot[T](GraphSet):
 
         Returns:
             The plot elements returned by the update callback
+
+        Note:
+            This method guarantees that the data are updated only if the plot has been initialized to prevent exception because some variables may not have been initialized
         """
+        if not self.initialized:
+            return ()
         it = self._update_data(processed_data)
 
         self.figure.set_auto_axis()

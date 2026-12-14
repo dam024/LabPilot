@@ -1,8 +1,10 @@
-"""Unit tests for GraphSet and SimplePlot implementations.
+"""Unit tests for the GraphSet implementations.
 
-This test suite covers the SimplePlot and MaximizationPlot classes from
-src/labpilot/plots/plots.py and plots_implementation.py. It tests normal cases, 
-edge cases, and "stupid" cases (e.g., all NaN/inf, empty arrays, etc.).
+This test suite covers the GraphSet subclasses from src/labpilot/plots/
+(SimplePlot, MaximizationPlot, GeneralPlot and ProcessedGeneralPlot). It tests
+normal cases, edge cases, and "stupid" cases (e.g., all NaN/inf, empty arrays,
+etc.), as well as the behavior of `set_data` on plots that were never
+initialized (hidden plots of a `DataAnalysis`).
 """
 
 from typing import Type
@@ -14,7 +16,14 @@ import tests.utils as tu
 
 import labpilot.plots.pyqt_backend as pyqt_bd
 import labpilot.plots.matplotlib_backend as mb
-from labpilot.plots.plots_implementation import SimplePlot, SimpleData, MaximizationPlot
+from labpilot.plots.plots_implementation import (
+    SimplePlot,
+    SimpleData,
+    MaximizationPlot,
+    GeneralPlot,
+    GeneralData,
+    ProcessedGeneralPlot,
+)
 from PySide6.QtWidgets import QApplication
 
 
@@ -585,6 +594,310 @@ class TestSimplePlotMaximizationPlot(tu.UpdatableConfigTest):
         self.plot = MaximizationPlot("TestMaxPlot")
         self.plot.init_plots()
         self.assertTrue(hasattr(self.plot, "clear"))
+
+
+# === GeneralPlot tests (callback based plot) ===
+class TestGeneralPlot(tu.UpdatableConfigTest):
+    """Test suite for the callback based `GeneralPlot`.
+
+    `GeneralPlot` delegates the figure creation and the data update to user
+    provided callbacks. These tests make sure the callbacks are invoked at the
+    right time and that the `show` flag is respected.
+    """
+
+    def setUp(self) -> None:
+        """Set up a GeneralPlot with spy callbacks before each test."""
+        super().setUp()
+
+        # Set the warnings as errors
+        self._old_np_settings = np.seterr(all="raise")
+
+        self.prepare_calls: list = []
+        self.update_calls: list = []
+
+        # The callbacks are passed positionally: the constructor signature is
+        # (name, prepare_plot, udpate_data) -- note the legacy misspelling of
+        # the second callback's parameter name
+        self.plot = GeneralPlot(
+            "GeneralTest",
+            self._on_prepare_plot,
+            self._on_update_data,
+        )
+
+    def _on_prepare_plot(self, figure):
+        """Record the calls to the user prepare callback."""
+        self.prepare_calls.append(figure)
+
+    def _on_update_data(self, processed_data):
+        """Record the calls to the user update callback."""
+        self.update_calls.append(processed_data)
+        return ()
+
+    def tearDown(self) -> None:
+        """Clean up after each test."""
+        if hasattr(self, "plot"):
+            try:
+                self.plot.close()
+            except Exception:
+                pass
+        del self.plot
+
+        # Restore the numpy settings
+        np.seterr(**self._old_np_settings)
+
+        return super().tearDown()
+
+    def test_init_plots_calls_prepare_callback(self):
+        """`init_plots` must call the prepare callback with the figure backend."""
+        self.plot.init_plots()
+        self.assertEqual(len(self.prepare_calls), 1)
+        self.assertIs(self.prepare_calls[0], self.plot.figure)
+
+    def test_set_data_after_init_calls_update_callback(self):
+        """Once initialized, `set_data` must forward the data to the update callback."""
+        self.plot.init_plots()
+        data = np.array([1.0, 2.0, 3.0])
+        self.plot.set_data(data)
+        self.assertEqual(len(self.update_calls), 1)
+        processed = self.update_calls[0]
+        self.assertIsInstance(processed, GeneralData)
+        self.assertTrue(np.array_equal(processed.data, data))
+
+    def test_update_data_respects_show_flag(self):
+        """`update_data` must do nothing when the plot is hidden (show == False)."""
+        # Hidden plot: the pipeline must not run
+        self.plot.update_data(np.array([1.0, 2.0, 3.0]))
+        self.assertEqual(self.update_calls, [])
+        self.assertFalse(hasattr(self.plot, "figure"))
+
+        # Visible plot: the pipeline must run
+        self.plot.show = True
+        self.plot.init_plots()
+        self.plot.update_data(np.array([1.0, 2.0, 3.0]))
+        self.assertEqual(len(self.update_calls), 1)
+
+    def test_pre_process_data_returns_general_data(self):
+        """`pre_process_data` must wrap the raw data without transformation."""
+        raw = np.array([1.0, 2.0, 3.0])
+        processed = self.plot.pre_process_data(raw)
+        self.assertIsInstance(processed, GeneralData)
+        self.assertTrue(np.array_equal(processed.data, raw))
+
+    def test_copy(self):
+        """`copy` must produce an initialized plot that shares the callbacks."""
+        self.plot.init_plots()
+        copied = self.plot.copy(name="Copied")
+        self.assertIsInstance(copied, GeneralPlot)
+        self.assertEqual(copied.name, "Copied")
+        self.assertIsNotNone(copied.figure)
+        self.assertEqual(len(self.prepare_calls), 2)
+        copied.close()
+
+
+# === ProcessedGeneralPlot tests (callback based plot for processed data) ===
+class TestProcessedGeneralPlot(tu.UpdatableConfigTest):
+    """Test suite for the callback based `ProcessedGeneralPlot`.
+
+    `ProcessedGeneralPlot` works like `GeneralPlot`, but the data provided to
+    `set_data` are already processed (generic type `T`): `pre_process_data`
+    always raises. These tests make sure the callbacks are invoked at the right
+    time and that the `show` flag is respected.
+    """
+
+    def setUp(self) -> None:
+        """Set up a ProcessedGeneralPlot with spy callbacks before each test."""
+        super().setUp()
+
+        # Set the warnings as errors
+        self._old_np_settings = np.seterr(all="raise")
+
+        self.prepare_calls: list = []
+        self.update_calls: list = []
+
+        # The callbacks are passed positionally: the constructor signature is
+        # (name, prepare_plot, udpate_data) -- note the legacy misspelling of
+        # the second callback's parameter name
+        self.plot = ProcessedGeneralPlot(
+            "ProcessedGeneralTest",
+            self._on_prepare_plot,
+            self._on_update_data,
+        )
+
+    def _on_prepare_plot(self, figure):
+        """Record the calls to the user prepare callback."""
+        self.prepare_calls.append(figure)
+
+    def _on_update_data(self, processed_data):
+        """Record the calls to the user update callback."""
+        self.update_calls.append(processed_data)
+        return ()
+
+    def tearDown(self) -> None:
+        """Clean up after each test."""
+        if hasattr(self, "plot"):
+            try:
+                self.plot.close()
+            except Exception:
+                pass
+        del self.plot
+
+        # Restore the numpy settings
+        np.seterr(**self._old_np_settings)
+
+        return super().tearDown()
+
+    def test_init_plots_calls_prepare_callback(self):
+        """`init_plots` must call the prepare callback with the figure backend."""
+        self.plot.init_plots()
+        self.assertEqual(len(self.prepare_calls), 1)
+        self.assertIs(self.prepare_calls[0], self.plot.figure)
+
+    def test_set_data_routes_to_update_callback(self):
+        """`set_data` must forward the processed data as-is to the update callback."""
+        self.plot.init_plots()
+        payload = SimpleData(x=np.array([1.0]), y=np.array([2.0]))
+        self.plot.set_data(payload)
+        self.assertEqual(len(self.update_calls), 1)
+        # ProcessedGeneralPlot must not wrap the data: it is forwarded as-is
+        self.assertIs(self.update_calls[0], payload)
+
+    def test_update_data_respects_show_flag(self):
+        """Hidden plot: `update_data` is a no-op. Visible plot: `pre_process_data` refuses to run."""
+        # Hidden plot: the pipeline must not run
+        self.plot.update_data(np.array([1.0, 2.0]))
+        self.assertEqual(self.update_calls, [])
+        self.assertFalse(hasattr(self.plot, "figure"))
+
+        # Visible plot: the generic preprocessing step is not supported and
+        # raises, so the update callback is never called
+        self.plot.show = True
+        self.plot.init_plots()
+        with self.assertRaises(NotImplementedError):
+            self.plot.update_data(np.array([1.0, 2.0]))
+        self.assertEqual(self.update_calls, [])
+
+    def test_pre_process_data_raises(self):
+        """`pre_process_data` is not supported for this plot type."""
+        with self.assertRaises(NotImplementedError):
+            self.plot.pre_process_data(np.array([1.0, 2.0]))
+
+    def test_copy(self):
+        """`copy` must produce an initialized plot that shares the callbacks."""
+        self.plot.init_plots()
+        copied = self.plot.copy(name="Copied")
+        self.assertIsInstance(copied, ProcessedGeneralPlot)
+        self.assertEqual(copied.name, "Copied")
+        self.assertIsNotNone(copied.figure)
+        self.assertEqual(len(self.prepare_calls), 2)
+        copied.close()
+
+
+# === set_data on uninitialized plots (hidden plots of a DataAnalysis) ===
+class TestSetDataOnUninitializedPlot(tu.UpdatableConfigTest):
+    """Test suite for `set_data` on a plot that was never initialized.
+
+    When a plot belongs to a `DataAnalysis` but is hidden (``show == False``),
+    it is not displayed in the interface and is therefore never initialized:
+    ``init_plots()`` is never called. In this state, calling ``set_data`` must
+    be safe: it must not raise and it must not trigger the plot preparation
+    code (the ``_prepare_plot`` callback for the callback based plots, the
+    ``prepare_plot`` method for the others).
+
+    KNOWN ISSUE: the `GeneralPlot` and `ProcessedGeneralPlot` tests of this
+    class currently fail. Their ``set_data`` bypasses the ``show`` guard of
+    ``GraphSet.update_data`` and calls ``update_plot_data`` directly, which
+    raises ``AttributeError: '...' object has no attribute 'figure'``.
+    """
+
+    def test_simple_plot_set_data_on_uninitialized_plot(self):
+        """`SimplePlot.set_data` must not prepare a plot that was never initialized."""
+        prepare_calls: list = []
+        plot = SimplePlot("Uninitialized")
+        plot.show = False
+
+        # Spy on the plot preparation code
+        plot.prepare_plot = lambda *args, **kwargs: prepare_calls.append(args)
+
+        # Sanity check: the plot has never been initialized
+        self.assertFalse(hasattr(plot, "figure"))
+
+        # Must not raise...
+        plot.set_data(np.array([1.0, 2.0, 3.0]), np.array([10.0, 20.0, 30.0]))
+
+        # ...and must not trigger the plot preparation
+        self.assertEqual(
+            prepare_calls,
+            [],
+            "`prepare_plot` must not be called on an uninitialized plot",
+        )
+
+    def test_maximization_plot_set_data_on_uninitialized_plot(self):
+        """`MaximizationPlot.set_data` must not prepare a plot that was never initialized."""
+        prepare_calls: list = []
+        plot = MaximizationPlot("Uninitialized")
+        plot.show = False
+
+        # Spy on the plot preparation code
+        plot.prepare_plot = lambda *args, **kwargs: prepare_calls.append(args)
+
+        # Sanity check: the plot has never been initialized
+        self.assertFalse(hasattr(plot, "figure"))
+
+        # Must not raise...
+        plot.set_data(np.array([1.0, 2.0, 3.0]), np.array([10.0, 20.0, 30.0]))
+
+        # ...and must not trigger the plot preparation
+        self.assertEqual(
+            prepare_calls,
+            [],
+            "`prepare_plot` must not be called on an uninitialized plot",
+        )
+
+    def test_general_plot_set_data_on_uninitialized_plot(self):
+        """`GeneralPlot.set_data` must not call `_prepare_plot` on an uninitialized plot."""
+        prepare_calls: list = []
+        plot = GeneralPlot(
+            "Uninitialized",
+            lambda *args, **kwargs: prepare_calls.append(args),
+            lambda processed_data: (),
+        )
+        plot.show = False
+
+        # Sanity check: the plot has never been initialized
+        self.assertFalse(hasattr(plot, "figure"))
+
+        # Must not raise...
+        plot.set_data(np.array([1.0, 2.0, 3.0]))
+
+        # ...and must not trigger the plot preparation
+        self.assertEqual(
+            prepare_calls,
+            [],
+            "`_prepare_plot` must not be called on an uninitialized plot",
+        )
+
+    def test_processed_general_plot_set_data_on_uninitialized_plot(self):
+        """`ProcessedGeneralPlot.set_data` must not call `_prepare_plot` on an uninitialized plot."""
+        prepare_calls: list = []
+        plot = ProcessedGeneralPlot(
+            "Uninitialized",
+            lambda *args, **kwargs: prepare_calls.append(args),
+            lambda processed_data: (),
+        )
+        plot.show = False
+
+        # Sanity check: the plot has never been initialized
+        self.assertFalse(hasattr(plot, "figure"))
+
+        # Must not raise...
+        plot.set_data(np.array([1.0, 2.0, 3.0]))
+
+        # ...and must not trigger the plot preparation
+        self.assertEqual(
+            prepare_calls,
+            [],
+            "`_prepare_plot` must not be called on an uninitialized plot",
+        )
 
 
 # Generates the tests

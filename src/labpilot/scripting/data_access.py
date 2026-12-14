@@ -136,7 +136,9 @@ def read_data(
 
 
 def begin_scripting_with(
-    config_path: str | Path, logging_level: int = logging.FATAL
+    config_path: str | Path,
+    call_interface: bool = False,
+    logging_level: int = logging.FATAL,
 ) -> ScriptingLoopHandler:
     # Load the configuration
     config.read(config_path)
