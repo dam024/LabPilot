@@ -27,7 +27,7 @@ from abc import ABC, abstractmethod
 import queue
 from threading import Event, Thread
 import time
-from typing import Dict, List, Tuple, Type, TypeGuard
+from typing import Callable, Dict, List, Tuple, Type, TypeGuard
 from pathlib import Path
 from labpilot.recording_manager import RecordingManager
 import numpy as np
@@ -46,7 +46,6 @@ import labpilot.analysis as ana
 import labpilot.measurement_procedure as mp
 from labpilot import config, globalState
 import labpilot._tools.dynamic_imports as tools
-import labpilot._tools.utility_classes as uc
 
 
 class AppHandler(ABC):
@@ -226,7 +225,11 @@ class MainLoop(AppHandler):
             for reader in self.readers:
                 reader.clear()
 
-    def regularize_threads(self):
+    def regularize_threads(
+        self,
+        readers: List[dr.LiveDataReader | Type[dr.LiveDataReader]] | None = None,
+        wait_for_start: bool = False,
+    ):
         """Ensure that all running threads are strickly belonging to the current active view. Starts threads from the active view that are not yet running
 
         A reader is kept running (or started) when it belongs to the active
@@ -238,20 +241,35 @@ class MainLoop(AppHandler):
         Note:
             In simulation mode, non-streamable readers are never started; a
             warning is logged in that case.
+
+        Args:
+            readers (List[dr.LiveDataReader | Type[dr.LiveDataReader]] | None, optional): Indicates which readers must be started. This is a strong condition that overcome all others if this parameter is not None
+            wait_for_start (bool, optional): If `True`, the current thread will be blocked until the readers have all started
         """
         readers_to_stop: List[dr.LiveDataReader] = []
         readers_to_start: List[dr.LiveDataReader] = []
         for reader in self.readers:
-            if (self.active_view.has_reader(reader) or reader.always_running) and (
-                (
-                    isinstance(
-                        reader, dr.StreamDataReader
-                    )  # In simulation, only starts the stream readers
-                    and globalState.stream_values  # If we don't stream in simulation mode, we don't start the StreamDataReaders
-                    and reader.can_stream_data
+            is_in_reader_list = readers is not None and any(
+                element.__class__ is reader.__class__
+                if not isinstance(element, type)
+                else type(reader) is element
+                for element in readers
+            )
+            # print(readers, reader, is_in_reader_list)
+            if (
+                readers is None
+                and (self.active_view.has_reader(reader) or reader.always_running)
+                and (
+                    (
+                        isinstance(
+                            reader, dr.StreamDataReader
+                        )  # In simulation, only starts the stream readers
+                        and globalState.stream_values  # If we don't stream in simulation mode, we don't start the StreamDataReaders
+                        and reader.can_stream_data
+                    )
+                    or not config.simulation
                 )
-                or not config.simulation
-            ):
+            ) or is_in_reader_list:
                 if not reader.is_running:
                     readers_to_start.append(reader)
 
@@ -269,7 +287,27 @@ class MainLoop(AppHandler):
         for reader in readers_to_start:
             reader.resume()
 
-    def start_threads(self):
+        if wait_for_start:
+            for reader in readers_to_start:
+                if reader.status != dr.ReaderStatus.ERROR:
+                    logger.debug(
+                        f"Waiting on '{reader.__module__}.{reader.__class__}' to start..."
+                    )
+                    reader.has_started_event.wait()
+                    logger.debug(f"'{reader.__module__}.{reader.__class__}' started!")
+
+            for reader in readers_to_stop:
+                logger.debug(
+                    f"Waiting on '{reader.__module__}.{reader.__class__}' to stop..."
+                )
+                reader.join()
+                logger.debug(f"'{reader.__module__}.{reader.__class__}' stopped!")
+
+    def start_threads(
+        self,
+        readers: List[dr.LiveDataReader | Type[dr.LiveDataReader]] | None = None,
+        wait_for_start: bool = False,
+    ):
         """Start the background threads
 
         Aligns the running readers with the active view (see
@@ -277,7 +315,7 @@ class MainLoop(AppHandler):
         thread (:class:`labpilot.data_management.background_thread_save.BackgroundSaveThread`).
         """
         # Start all the readers
-        self.regularize_threads()
+        self.regularize_threads(readers=readers, wait_for_start=wait_for_start)
 
         bgs.BackgroundSaveThread.main().start()
 
@@ -395,6 +433,8 @@ class PlotsGUIMainLoop(MainLoop):
             # Update user interface
 
             # Restart
+
+
 class PlotGeneration(AppHandler):
     """Handler for batch regeneration of the plots of archived measurements.
 
@@ -482,67 +522,3 @@ class PlotGeneration(AppHandler):
                         plot.save(output_folder)
 
         return super().launch_main_thread()
-
-
-class ViewNotFoundError(Exception):
-    """Exception raised when a requested view type is not registered.
-
-    Raised by :meth:`ScriptingLoopHandler.get_view` when no view of the
-    requested type could be found among the discovered views.
-    """
-
-    pass
-
-
-class ScriptingLoopHandler(AppHandler, uc.GlobalUniqueInstance):
-    """Main-loop handler used in scripting (headless) mode.
-
-    Unlike :class:`MainLoop`, this handler does not start the acquisition
-    threads and it keeps the views marked as ignored in the discovered list
-    (``exclude_ignored_views = False``), so that user scripts can access every
-    view through :meth:`get_view`.
-
-    Attributes:
-        auto_start_threads: Always ``False``: threads are not needed in this mode.
-        exclude_ignored_views: Always ``False``: ignored views are taken into
-            account so that scripts can reach them.
-    """
-
-    auto_start_threads = False
-    exclude_ignored_views = False  # Take ignored views in the list
-
-    def start_threads(self):
-        """No-op: we don't need the threads in scripting mode."""
-        # We don't need the threads in this mode
-        pass
-
-    def launch_main_thread(self):
-        """Initialize the plots of every view with the matplotlib backend.
-
-        In scripting mode there is no Qt event loop, so each view's graphs are
-        initialized (and thus plotted) directly through the matplotlib backend.
-        """
-        # Loads the plots with matplotlib
-        for view in self.views:
-            for plot in view.all_graphs:
-                plot.init_plots()
-
-    def get_view[T: ana.View](self, type: Type[T]) -> T:
-        """Return the first registered view of the requested type.
-
-        Args:
-            type: The :class:`~labpilot.analysis.View` subclass to look for.
-
-        Returns:
-            T: The first view instance whose class matches ``type``.
-
-        Raises:
-            ViewNotFoundError: If no view of the requested type is registered.
-        """
-        for view in self.views:
-            if isinstance(view, type):
-                return view
-
-        raise ViewNotFoundError(
-            f"The view of type {type.__name__} has not been registered! "
-        )

@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from labpilot import utils
-from labpilot.utils import threadSafe
+from labpilot._tools.thread_safety import threadSafe
 import numpy as np
 
 import os
@@ -145,6 +145,9 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
         self.stream_save_i = 0
         self.always_running = False
         """Indicates if the reader must keep running when threads are regularized (see MainLoopHandler.py > MainLoop > regularize_threads)"""
+
+        self.has_started_event = threading.Event()
+        """This event is set between the time a reader has started (i.e. its `on_start` method has completed) until its `on_stop` method has completed"""
         super().__init__()
 
     @classmethod
@@ -216,6 +219,7 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
                 logger.warning(
                     f"Initialization of data collection for `{self.__class__.__name__}` failed. Data collection loop did not start"
                 )
+                self.has_started_event.set()
                 self.on_stop()
                 self.status = ReaderStatus.ERROR
                 return False
@@ -252,6 +256,8 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
 
         if not self.start_reader():
             return
+        # Indicates the reader is running
+        self.has_started_event.set()
 
         try:
             while not stop_event.is_set():
@@ -263,6 +269,8 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
             traceback.print_exception(e)
         finally:
             self.stop_reader()
+            # Indicates the reader is not running anymore
+            self.has_started_event.clear()
 
     def _reader_event_loop_step(self, stop_event: threading.Event):
         """Executes a step of data collection and then wait for an appropriate amount of time.

@@ -22,6 +22,8 @@ from typing import Any, Type
 from pathlib import Path
 from rocksdict import DbClosedError, Rdict, AccessType
 import os
+import threading
+import uuid
 
 import logging
 
@@ -39,12 +41,18 @@ class LocalStorage:
     Attributes:
         _global: Class-level reference to the singleton instance, managed by
             :meth:`main`.
+        _global_lock: Class-level lock ensuring that the singleton instance is
+            created only once, even when :meth:`main` is called concurrently
+            from several threads. Without it, two threads could both pass the
+            `_global is None` check and open two RocksDB handles on the same
+            database folder, which RocksDB rejects with a lock error.
         db: The underlying :class:`rocksdict.Rdict` database. Opened with write
             access when requested, otherwise in RocksDB secondary (read-only)
             mode.
     """
 
     _global = None
+    _global_lock = threading.Lock()
 
     def __init__(self, write_access: bool):
         """NEVER instantiate this class directly! Always use the `main()` class method!
@@ -81,9 +89,12 @@ class LocalStorage:
     def __del__(self):
         """Close the underlying database on garbage collection.
 
-        The singleton reference is reset so that a new instance can be created
-        afterwards. ``DbClosedError`` is ignored (the database may already be
-        closed).
+        The singleton reference is reset ONLY if it still refers to this
+        instance, so that a new instance can be created afterwards. An outdated
+        instance that is garbage collected later must NOT discard a newer
+        singleton: doing so would allow a second database handle to be opened
+        while the first one is still alive (RocksDB lock error).
+        ``DbClosedError`` is ignored (the database may already be closed).
         """
         try:
             if hasattr(self, "db"):
@@ -91,7 +102,8 @@ class LocalStorage:
         except DbClosedError:
             pass
         finally:
-            self.__class__._global = None
+            if self.__class__._global is self:
+                self.__class__._global = None
 
     @property
     def location(self) -> Path:
@@ -118,14 +130,27 @@ class LocalStorage:
         during a simulation, i.e. when reading a recording).
 
         Returns:
-            LocalStorage: The process-wide singleton instance.
+            LocalStorage: The process-wide singleton instance. This method is
+                safe to call from any thread: the singleton is created at most
+                once, even under concurrent access.
         """
-        if cls._global is None:
-            cls._global = LocalStorage(
-                write_access=config.request_write_local_storage
-            )  # Request Write access only if there is a simulation
+        with cls._global_lock:
+            if cls._global is None:
+                cls._global = LocalStorage(
+                    write_access=config.request_write_local_storage
+                )  # Request Write access only if there is a simulation
 
-        return cls._global
+            return cls._global
+
+    def has_write_access(self) -> bool:
+        key = f"__write_test_{uuid.uuid4().hex}"
+
+        try:
+            self.db[key] = True
+            del self.db[key]
+            return True
+        except Exception:
+            return False
 
     def _build_key(self, owner: object | Type, key: str) -> str:
         """Build the namespaced database key for an owner/key pair.

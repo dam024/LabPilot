@@ -56,9 +56,12 @@ class BackgroundSaveThread(uc.GlobalUniqueInstance):
         All the files must have been saved for the thread to stop"""
         self.global_thread_stop_event.set()
 
-    def join(self):
+    def join(self, timeout: float | None = None) -> bool:
+        """Returns a boolean indicating if the thread was completely stopped"""
         if self.global_thread is not None:
-            self.global_thread.join()
+            self.global_thread.join(timeout=timeout)
+            return not self.is_running
+        return True
 
     @classmethod
     def addSaveAction(cls, data: np.ndarray, path: str, force: bool):
@@ -82,7 +85,7 @@ class BackgroundSaveThread(uc.GlobalUniqueInstance):
             self._global_thread_action()
 
             if BackgroundSaveThread.save_queue.empty():
-                time.sleep(0.5)
+                self.global_thread_stop_event.wait(0.5)
 
         self.global_thread = None
 

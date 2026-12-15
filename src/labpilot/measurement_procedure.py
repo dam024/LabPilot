@@ -53,7 +53,7 @@ import labpilot.analysis as ana
 from labpilot.GUI.parameters import GUIParameter, GUIParametrable
 import labpilot.GUI.objects as gui_obj
 from labpilot.recording_manager import RecordingManager
-from labpilot.utils import concurrently
+from labpilot._tools.thread_safety import concurrently
 
 if TYPE_CHECKING:
     import labpilot.GUI.mainGUI as mainGUI
@@ -338,6 +338,7 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
 
         # Makes sure the experiment is running
         if self.window is not None and not self.window.is_experiment_running.get():
+            self.window.clear_all_plots()
             self.window.start_updates()
 
         # Update all the recording informations

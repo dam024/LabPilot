@@ -25,6 +25,7 @@ import traceback
 
 import logging
 
+from labpilot.DataReceiver import LiveDataReader
 from labpilot.recording_manager import RecordingManager
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ from labpilot.GUI.objects import GUILogArea, GraphCanvas
 from labpilot import config
 from labpilot.data_management.local_storage import LocalStorage
 
-import labpilot.utils as utils
+import labpilot._tools.thread_safety as thread_safety
 
 
 class GUILogHandler(logging.StreamHandler):
@@ -76,7 +77,10 @@ class MainGUILoop(mainLoop.MainLoop):
     run_main_thread = True
 
     def __init__(
-        self, thread_executor: Type[utils.ThreadExecutor] = utils.MainThreadExecutor
+        self,
+        thread_executor: Type[
+            thread_safety.ThreadExecutor
+        ] = thread_safety.MainThreadExecutor,
     ):
         self._thread_executor = thread_executor
         super().__init__()
@@ -84,21 +88,18 @@ class MainGUILoop(mainLoop.MainLoop):
     def main_thread_loop(self):
         logger.info("Starting main GUI")
 
-        app = QApplication.instance()
-        if app is None:
-            app = QApplication([])
+        self.app = QApplication.instance()
+        if self.app is None:
+            self.app = QApplication([])
 
         self.window = MainWindow(self.views, self)
 
-        # utils._root = window
-        utils._executor = self._thread_executor(
-            self.window
-        )  # utils.MainThreadExecutor(self.window)
+        thread_safety._executor = self._thread_executor(self.window)
 
         self.window.show()
 
         if self.run_main_thread:
-            app.exec()
+            self.app.exec()
 
 
 def combine_meta(*bases):
@@ -256,7 +257,7 @@ class MainWindow(QMainWindow, BindingSupport):
         super().closeEvent(event)
 
     def on_close(self):
-        if not config.simulation:
+        if not config.simulation and config.request_write_local_storage:
             db = LocalStorage.main()
             db.set(
                 self.mainGuiLoop,
@@ -447,11 +448,13 @@ class MainWindow(QMainWindow, BindingSupport):
             traceback.print_exc()
             self.plot_timer.stop()
 
+    @thread_safety.threadSafe
     def clear_all_plots(self):
         for view in self.view_plots.values():
             for plot in view:
                 plot.graph.clear()
 
+    @thread_safety.threadSafe
     def stop_updates(self):
         logger.info("Stop experiments")
 
@@ -462,13 +465,18 @@ class MainWindow(QMainWindow, BindingSupport):
 
         self.mainGuiLoop.stop_threads()
 
-    def start_updates(self):
+    @thread_safety.threadSafe
+    def start_updates(
+        self,
+        readers: List[LiveDataReader | Type[LiveDataReader]] | None = None,
+        wait_for_start: bool = False,
+    ):
         if self.is_experiment_running.get():
             return
 
         logger.info("Start experiments")
 
-        self.mainGuiLoop.start_threads()
+        self.mainGuiLoop.start_threads(readers=readers, wait_for_start=wait_for_start)
 
         self.is_experiment_running = True
 

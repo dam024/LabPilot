@@ -5,7 +5,7 @@ import os
 import logging
 
 from labpilot._logging import ConsoleLogger, setup_logging
-from labpilot import utils
+import labpilot._tools.thread_safety as thread_safety
 import labpilot._config as config
 
 
@@ -210,7 +210,7 @@ def main():
     if args.command == "test":
         config.generalConfig.read("tests/config.ini")
         logger.config_logger(config.generalConfig)
-        utils._executor = utils.TestThreadExecutor()
+        thread_safety._executor = thread_safety.TestThreadExecutor()
 
         # Remove all the handlers to avoid printing in the console...
         logger.clear_handlers()

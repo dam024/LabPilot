@@ -1,7 +1,7 @@
 from importlib.metadata import version
 import subprocess
 
-from labpilot.utils import concurrently
+from labpilot._tools.thread_safety import concurrently
 
 
 def update():

@@ -3,7 +3,7 @@ import threading
 import time
 from typing import List
 
-from labpilot import utils
+import labpilot._tools.thread_safety as thread_safety
 from labpilot.GUI.binding import CBinding
 import psutil
 import os
@@ -182,7 +182,7 @@ class TestMethodRethreading(UpdatableConfigTest):
     def test_concurrently(self):
         """Test that a @concurrently method executed from the main thread is executed concurrently"""
 
-        @utils.concurrently
+        @thread_safety.concurrently
         def test_method(self):
             self.thread_name = threading.current_thread().name
 
@@ -205,7 +205,7 @@ class TestMethodRethreading(UpdatableConfigTest):
     def test_concurrently_bg_thread(self):
         """Test that a @concurrently method executed from a background thread is executed concurrently"""
 
-        @utils.concurrently
+        @thread_safety.concurrently
         def test_method(self):
             self.thread_name = threading.current_thread().name
 
@@ -238,7 +238,7 @@ class TestMethodRethreading(UpdatableConfigTest):
     def test_threadSafe_main_thread(self):
         """Test that a method executed with @threadSafe from the mainthread is still executed from the main thread"""
 
-        @utils.threadSafe
+        @thread_safety.threadSafe
         def test_method(self):
             self.thread_name = threading.current_thread().name
 
@@ -258,7 +258,7 @@ class TestMethodRethreading(UpdatableConfigTest):
     def test_main_thread(self):
         """Test that a @threadSafe method executed from a background thread is executed on the main thread"""
 
-        @utils.threadSafe
+        @thread_safety.threadSafe
         def test_method(self):
             self.thread_name = threading.current_thread().name
 
@@ -279,7 +279,7 @@ class TestMethodRethreading(UpdatableConfigTest):
         # Execute main thread methods
         self.main_thread_execute()
 
-        self.assertIsNotNone(utils._executor)
+        self.assertIsNotNone(thread_safety._executor)
 
         # Check that it executed
         self.assertIsNotNone(self.thread_name, f"The thread did not execute...")

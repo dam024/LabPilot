@@ -1,6 +1,7 @@
 import configparser
 import logging
 import os
+import threading
 
 
 class GeneralConfig(configparser.ConfigParser):
@@ -9,6 +10,10 @@ class GeneralConfig(configparser.ConfigParser):
     _output_dir_data: str | None = None
     request_write_local_storage: bool = False
     """Indicates if the local storage must request read and write access (True) or only read (False)"""
+    _silence_binding_save_warning: bool = False
+    """Sets this value to `True` when you intentionally intented to silence the warning associated with Binding saving"""
+    _synchronous_thread: threading.Thread | None = None
+    """In this thread, all the `threadSafe` code will be executed synchronously in the main thread"""
 
     @property
     def output_dir(self):
@@ -61,6 +66,10 @@ class GeneralConfig(configparser.ConfigParser):
         if not self.use_gui:
             return False
         return self.get("GENERAL", "error_alert") == "true"
+
+    def is_scripting_thread(self) -> bool:
+        """Returns 'True' if the current thread is the scripting thread"""
+        return threading.current_thread() is self._synchronous_thread
 
 
 class GlobalState:

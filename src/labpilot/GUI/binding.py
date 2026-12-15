@@ -55,7 +55,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 from labpilot.data_management.local_storage import LocalStorage
-from labpilot.utils import threadSafe
+from labpilot._tools.thread_safety import threadSafe
 from labpilot import config
 
 if TYPE_CHECKING:
@@ -768,6 +768,14 @@ class BindingSupport:
         )
         if config.use_gui and self.__binding_instantiated__:
             db = LocalStorage.main()
+
+            # Prevent writing if the local storage has not write access
+            if not db.has_write_access():
+                if not config._silence_binding_save_warning:
+                    logger.warning(
+                        f"Bindings for class {self.__class__.__name__} have not been saved! If this is intented, set `config._silence_binding_save_warning = True` to silence this warning"
+                    )
+                return
 
             for name, binding in self._bindings.items():
                 logger.debug(

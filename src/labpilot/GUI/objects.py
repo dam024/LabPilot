@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 
 from labpilot.GUI.binding import CBinding
 import labpilot.plots.plots as plots
-from labpilot.utils import threadSafe
+from labpilot._tools.thread_safety import threadSafe
 from labpilot import config
 
 
@@ -80,6 +80,7 @@ class Widget:
         Returns:
             Callable: Callback taking the position at which the menu must be shown
         """
+
         def _wrapper(position):
             context_menu.exec_(position)
 

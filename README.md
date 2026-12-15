@@ -13,6 +13,7 @@ LabPilot is a Python-based data acquisition system designed for automated measur
 - **Persistent State**: All user settings are saved across application sessions
 - **Recording System**: Automatic data recording with structured folder organization
 - **GUI Binding System**: Qt-compatible reactive variables for seamless GUI updates
+- **Scripting Mode**: Drive the whole application from a Python script to automate experiments, recordings and measurement procedures
 
 ## Installation
 
@@ -155,9 +156,115 @@ The `info.json` file contains:
 - If a reader doesn't collect data, its folder may not exist or contain files
 - The `max_rows` attribute controls how many rows are kept in memory, but do not influence the size of data that are saved. Every data recorded is saved into these files. 
 
+## Scripting / Automating Experiments
+
+LabPilot can be driven entirely from a Python script instead of clicking through the GUI. With a single script you can:
+
+1. Start the application and its experiment
+2. Configure reader/streamer parameters
+3. Start and stop data recordings (multiple times, with different parameters)
+4. Execute a measurement procedure and wait for it to finish
+5. Analyse the produced output files once everything is done
+
+A complete, heavily annotated tutorial is available in [`src/scripting_example.py`](src/scripting_example.py). The two building blocks are:
+
+* **`control_thread`** – your automation recipe: a function that receives a `Controller` and performs the measurement steps
+* **`begin_scripting_with`** – the entry point that boots the application, runs your recipe and returns its result
+
+### The Controller API
+
+The `Controller` object handed to your `control_thread` function exposes:
+
+| Method | Description |
+|---|---|
+| `start_experiment(readers=None)` | Starts the readers associated with the current view. Blocks until all readers have executed their `on_start()` method |
+| `start_recording(readers=None)` | Starts a recording session. Starts the experiment automatically if needed |
+| `stop_experiment()` | Stops the acquisition threads. Raises a `RuntimeError` if a measurement procedure is running |
+| `stop_recording(foldername, description)` | Stops the recording and saves the data to `config.output_dir_data`/foldername |
+| `set_active_view(view)` | Selects which view is displayed in the GUI (useful to monitor an automated run) |
+| `readers` / `mainLoop` | Access the running readers and the application main loop |
+
+### Tutorial: a full automated experiment
+
+This condensed version of `src/scripting_example.py` shows the overall structure:
+
+```python
+import time
+import labpilot
+from labpilot.scripting.controller import Controller
+import labpilot.scripting as scripting
+
+# Your project-specific components: readers and views discovered
+# through the `extra_code` entry of your config file
+from src.readers import ExampleStreamer
+from src.views import ExampleProcedure, TestView
+
+
+def control_thread(controller: Controller):
+    """The automation recipe. Runs in a background thread while the GUI stays responsive."""
+
+    # 1. Obtain references to the application's components.
+    # IMPORTANT: never instantiate readers/views yourself (e.g. ExampleStreamer()):
+    # you must fetch the very instances the running application is using!
+    streamer = scripting.get_reader(ExampleStreamer)
+    measurement_procedure = scripting.get_view(ExampleProcedure)
+    view = scripting.get_view(TestView)
+
+    # 2. (Optional) Choose what the user sees in the GUI while the script runs
+    controller.set_active_view(view)
+
+    # 3. Configure the measurement parameters.
+    # Depending on how the parameter is defined (e.g. a `Binding`), the
+    # assignment may be applied immediately or only take effect later.
+    streamer.value = 1.0
+
+    # 4. Run the experiment and record the first dataset
+    controller.start_experiment()
+    controller.start_recording()  # starts the experiment if not already running
+    time.sleep(5)                # for real measurements, wait for a condition instead!
+    controller.stop_recording(
+        foldername="test1", description="This is the first folder recorded!!"
+    )
+
+    # 5. Change parameters and record a second dataset
+    streamer.value = 2.0
+    controller.start_recording()
+    time.sleep(5)
+    controller.stop_recording(foldername="test2", description="This is a description!!!")
+
+    # 6. Execute a measurement procedure
+    controller.set_active_view(measurement_procedure)
+    measurement_procedure.execute_procedure()  # non-blocking: launches the procedure
+    measurement_procedure.join()                # IMPORTANT: wait for it to complete!
+
+    # Anything returned here is handed back by `begin_scripting_with`
+    return "Hello world!"
+
+
+if __name__ == "__main__":
+    CONFIG_PATH = "src/config.ini"
+
+    # Boots the application and runs the recipe. This call blocks until
+    # `control_thread` has returned, then returns (loop, result).
+    loop, result = scripting.begin_scripting_with(
+        CONFIG_PATH, control_thread=control_thread, logging_level=labpilot.logging.INFO
+    )
+
+    # Post-processing: analyse the produced data here!
+    print("Control thread has completed and returned: ", result)
+```
+
+### Key points
+
+* **Fetch, don't instantiate**: use `scripting.get_reader(Type)` and `scripting.get_view(Type)` to obtain the *application's* instances. Creating your own objects leaves you unable to control the running application. An `ObjectNotFoundError` is raised if the requested type is not registered.
+* **`execute_procedure()` is non-blocking**: always follow it with `join()` to wait for the procedure to complete, otherwise the script may exit while data is still being produced.
+* **Thread-safe parameters**: assignments to thread-safe parameters (e.g. `Binding`s) block the control thread until the value has been applied on the application side.
+* **Headless mode**: calling `begin_scripting_with(config_path)` *without* a `control_thread` runs the application in simulation mode with no GUI, useful for processing recorded data.
+* **Returning values**: whatever your `control_thread` returns becomes the second element of the tuple returned by `begin_scripting_with`, letting you communicate results back to the caller.
+
 ## Reading Recorded Data
 
-There are two ways to read recorded data: using processed data from readers, or directly from the raw numpy files. Processed data is recommended for most use cases.
+There are two ways to read recorded data: using processed data from readers, or directly from the raw numpy files. Processed data is recommended for most use cases. The `labpilot.scripting` package also provides helpers to locate recorded data on disk: `list_recording_folders(base_path)` and `list_experiment_folders(base_path)` recursively search a path and return the folders containing recordings/experiments.
 
 ### Option 1: Using Processed Data (Recommended)
 
@@ -377,27 +484,38 @@ The columns correspond to each field defined in the dataclass. Please, refer to 
 
 ### Option 2: Using Raw Data Directly
 
-Read aggregated raw data using `utils.read_data()`:
+Read the aggregated raw data of a reader using `labpilot.scripting.read_data()`:
 
 ```python
-from labpilot.utils import read_data
+import labpilot.scripting as scripting
 from pathlib import Path
 
-# Path to an output file (any output_*.npy file works)
+# Path to an output file (any output_*.npy file of the reader works)
 recording_path = Path("/path/to/recording")
 output_file = recording_path / "sensor1" / "output_0.npy"
 
-# Read aggregated data
-raw_data = read_data(str(output_file))
+# Read the aggregated data (returns a numpy array)
+raw_data = scripting.read_data(str(output_file))
+```
+
+Full signature:
+
+```python
+scripting.read_data(
+    path_template,          # Path to one of the reader's "output_*.npy" files
+    zip_save=False,         # If True, ZIP all "output_*.npy" files into "originals.zip"
+    delete_detail_outputs=True,  # Delete the output_*.npy files after a successful aggregation
+    max_size=-1,            # Maximum size in bytes of the aggregated file (-1: no limit)
+)
 ```
 
 **Understanding the Data Structure:**
 
 The `read_data()` function:
 1. Checks if an aggregated `data.npy` file exists
-2. If not, loads and concatenates all `output_*.npy` files
-3. Saves the aggregated data to `data.npy`
-4. Optionally zips and deletes original files
+2. If not, loads and concatenates all `output_*.npy` files (with a progress bar)
+3. Saves the aggregated data to `data.npy`, so subsequent loads are fast
+4. Optionally zips the original files into `originals.zip` and/or deletes them (`zip_save` / `delete_detail_outputs` arguments)
 
 **Finding Column Definitions:**
 

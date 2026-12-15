@@ -35,7 +35,8 @@ from PySide6.QtWidgets import QApplication
 from labpilot.DataReceiver import LiveDataReader
 from labpilot.GUI.binding import CBinding
 from labpilot.GUI.mainGUI import MainGUILoop, MainWindow
-from labpilot import config, utils
+from labpilot import config
+import labpilot._tools.thread_safety as thread_safety
 from labpilot.recording_manager import RecordingManager
 import tests.utils as tu
 import tests.dummy_classes as dummy
@@ -104,7 +105,7 @@ class TestUIWorkflows(tu.UpdatableConfigTest):
         views = [dummy.TestView, dummy.Test2View, dummy.InsertionLoss, dummy.Test3View]
 
         # Create the main GUI loop
-        self.loop = MainGUILoop(thread_executor=utils.TestThreadExecutor)
+        self.loop = MainGUILoop(thread_executor=thread_safety.TestThreadExecutor)
         self.loop.run_main_thread = False
         self.loop.start()
 
@@ -129,7 +130,7 @@ class TestUIWorkflows(tu.UpdatableConfigTest):
                 self.assertGreater(len(analysis.readers), 0)
 
         # Override the MainThreadExecutor
-        self.assertIsInstance(utils._executor, utils.TestThreadExecutor)
+        self.assertIsInstance(thread_safety._executor, thread_safety.TestThreadExecutor)
 
     def tearDown(self) -> None:
         """
