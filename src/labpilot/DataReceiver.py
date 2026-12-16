@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QMessageBox,
     QWidget,
 )
@@ -573,6 +574,23 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
         click_filter = ClickFilter(frame)
         frame.installEventFilter(click_filter)
 
+        # Add a context menu to the readers
+        def show_context_menu(widget, pos):
+            menu = QMenu(widget)
+
+            toggle_action = menu.addAction(f"Clear {reader.name} data")
+            toggle_action.triggered.connect(reader.clear)
+
+            # Display the menu at the mouse position
+            menu.exec(widget.mapToGlobal(pos))
+
+        # Enable the context menu on the frame and its child widgets
+        for widget in (frame, self.status_circle, label):
+            widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            widget.customContextMenuRequested.connect(
+                lambda pos, w=widget: show_context_menu(w, pos)
+            )
+
         return frame
 
     def _set_status_color(self, color: ReaderStatus):
@@ -676,6 +694,7 @@ class LiveDataReader[T: ProcessedData](params.GUIParametrable):
             bool: True if initialization succeeded, False if it failed.
         """
         logger.debug(f"Starting thread `{self.__class__.__name__}`")
+        self.clear()
         return True
 
     @abstractmethod
@@ -975,6 +994,7 @@ class StreamDataReader[T: ProcessedData](LiveDataReader[T]):
         super().clear()
         self.stream_save_i = 0
         self.data = np.array([])
+        # self._last_stopped_time = 0 -> If I want to restart at 0 when I clear the data
 
     def on_start(self) -> bool:
         """
@@ -986,7 +1006,7 @@ class StreamDataReader[T: ProcessedData](LiveDataReader[T]):
             bool: True if initialization succeeded.
         """
         self._last_stopped_time = 0
-        self.data: np.ndarray = np.array([])
+        # self.data: np.ndarray = np.array([])
         self._time = time.perf_counter()
         return super().on_start()
 
