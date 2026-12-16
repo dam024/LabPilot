@@ -144,7 +144,7 @@ class SimplePlot(GraphSet):
         self.line.set_data(processed_data.x, processed_data.y)
         if len(processed_data.y) > 0:
             self.text_box.set_text(
-                f"avg: {np.nanmean(processed_data.y):.2f}\ncur: {processed_data.y[-1] or np.nan:.2f}"
+                f"avg: {np.nanmean(processed_data.y) or 0.0:.2f}\ncur: {processed_data.y[-1] or 0.0:.2f}"
             )
 
         if self.update_axis:

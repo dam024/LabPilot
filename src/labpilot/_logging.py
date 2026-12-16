@@ -1,7 +1,7 @@
 from __future__ import annotations
 from colorama import Fore, Style, just_fix_windows_console
 import logging
-from typing import Optional
+from typing import Mapping, Optional
 import sys
 import inspect
 from labpilot import _config as config
@@ -205,6 +205,24 @@ class ConsoleLogger(logging.Logger):
     def dev_warning(self, message, *args, **kwargs):
         if self.isEnabledFor(DEV_WARNING):
             self._log(DEV_WARNING, message, args, **kwargs)
+
+    def error(
+        self,
+        msg: object,
+        *args: object,
+        exc_info: logging._ExcInfoType = True,
+        stack_info: bool = False,
+        stacklevel: int = 1,
+        extra: Mapping[str, object] | None = None,
+    ) -> None:
+        return super().error(
+            msg,
+            *args,
+            exc_info=exc_info,
+            stack_info=stack_info,
+            stacklevel=stacklevel,
+            extra=extra,
+        )
 
 
 logging.setLoggerClass(ConsoleLogger)
