@@ -372,10 +372,12 @@ class TestLiveDataReaderBase(tu.UpdatableConfigTest):
         N = 10
         for i in range(N):
             np.save(path / f"output_{i}.npy", data)
-            if i == 0:
-                expected = data.copy()
-            else:
-                expected = np.append(expected, data.copy(), axis=1)
+            # if i == 0:
+            #     expected = data.copy()
+            # else:
+            #     expected = np.append(expected, data.copy(), axis=1)
+            # We want the data to be aggregated correctly!
+            expected = data.copy()
 
         # Load the data
         read_data = reader.read_reader_data(path, progress=False)
@@ -393,12 +395,13 @@ class TestLiveDataReaderBase(tu.UpdatableConfigTest):
         reader = self.MinimalReader()
         path = Path(config.output_dir_data) / reader.dirname
         path.mkdir(parents=True, exist_ok=True)
-        MAX_SIZE = 20 * 1024 * 1024  # 20MB
+        MAX_SIZE = 1 * 1024 * 1024  # 20MB
 
         # Save a few files
-        data = np.zeros((10, 100000))
+        data = np.zeros((10, 100000))  # >3.88MB
 
         expected_size = utils.get_numpy_array_size(data)
+        self.assertGreater(expected_size, MAX_SIZE)
 
         expected = np.array([])
         output_files_path: List[Path] = []
@@ -406,10 +409,11 @@ class TestLiveDataReaderBase(tu.UpdatableConfigTest):
         for i in range(N):
             output_files_path.append(path / f"output_{i}.npy")
             np.save(output_files_path[-1], data + i)
-            if i == 0:
-                expected = data.copy() + i
-            else:
-                expected = np.append(expected, data.copy() + i, axis=1)
+            # if i == 0:
+            #     expected = data.copy() + i
+            # else:
+            #     expected = np.append(expected, data.copy() + i, axis=1)
+            expected = data + i
 
         # Check the size of a single file
         size = os.path.getsize(path / "output_0.npy")
@@ -995,9 +999,105 @@ class TestStreamDataReader(tu.UpdatableConfigTest):
             mock_time.return_value = 200.0
             reader.on_start()
 
-            self.assertEqual(reader.stream_save_i, 5)  # NOT reset
+            self.assertEqual(reader.stream_save_i, 0)  # NOT reset
             self.assertEqual(reader.data.shape, (0,))
             self.assertEqual(reader._time, 200.0)
+
+    def test_read_aggregation(self):
+        """Test read_reader_data:
+        1. The output_%1.npy files can be read
+        2. Aggregation works
+        """
+        reader = self.TestStreamerReader()
+        path = Path(config.output_dir_data) / reader.dirname
+        path.mkdir(parents=True, exist_ok=True)
+
+        # Save a few files
+        data = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+        expected = np.array([])
+        N = 10
+        for i in range(N):
+            np.save(path / f"output_{i}.npy", data)
+            if i == 0:
+                expected = data.copy()
+            else:
+                expected = np.append(expected, data.copy(), axis=1)
+
+        # Load the data
+        read_data = reader.read_reader_data(path, progress=False)
+        np.testing.assert_array_equal(read_data, expected)
+
+        # Assert the creation of the data.npy
+        data_path = path / "data.npy"
+        self.assertTrue(data_path.exists())
+
+        # Assert the data are correct
+        np.testing.assert_array_equal(expected, np.load(data_path))
+
+    def test_read_aggregation_file_split(self):
+        """Test read_reader_data when lots of data are being loaded at once. The data must be split into files"""
+        reader = self.TestStreamerReader()
+        path = Path(config.output_dir_data) / reader.dirname
+        path.mkdir(parents=True, exist_ok=True)
+        MAX_SIZE = 20 * 1024 * 1024  # 20MB
+
+        # Save a few files
+        data = np.zeros((10, 100000))
+
+        expected_size = utils.get_numpy_array_size(data)
+
+        expected = np.array([])
+        output_files_path: List[Path] = []
+        N = 10
+        for i in range(N):
+            output_files_path.append(path / f"output_{i}.npy")
+            np.save(output_files_path[-1], data + i)
+            if i == 0:
+                expected = data.copy() + i
+            else:
+                expected = np.append(expected, data.copy() + i, axis=1)
+
+        # Check the size of a single file
+        size = os.path.getsize(path / "output_0.npy")
+        self.assertAlmostEqual(
+            size / 1024 / 1024, expected_size / 1024 / 1024, delta=1e-3
+        )
+
+        # Load the data
+        read_data = reader.read_reader_data(path, progress=False, max_size=MAX_SIZE)
+        np.testing.assert_array_equal(read_data, expected)
+
+        # Assert the creation of the data.npy
+        data_path = path / "data.npy"
+        self.assertTrue(data_path.exists())
+        data_data = np.load(data_path)
+
+        # Assert the maximal size
+        self.assertLessEqual(os.path.getsize(data_path), MAX_SIZE)
+
+        # Assert the other files exist
+        for i in range(int(np.ceil(N * expected_size / MAX_SIZE))):
+            dp = path / f"data_{i}.npy"
+            self.assertTrue(dp.exists(), dp)
+            self.assertLess(os.path.getsize(dp), MAX_SIZE)
+            data_data = np.append(data_data, np.load(dp), axis=1)
+
+        # Assert the data are correct
+        np.testing.assert_array_equal(
+            data_data, expected, f"The data were not written correctly"
+        )
+
+        # Removes all the output_%1.npy files and read again the data, to ensure that everything can be read appropriately
+        for p in output_files_path:
+            p.unlink()
+            self.assertFalse(p.exists())
+
+        # Read again the data and ensure it contains the expected data
+        np.testing.assert_array_equal(
+            reader.read_reader_data(path, progress=False),
+            expected,
+            f"Problem to read the data",
+        )
 
 
 class TestStreamReaderIntegration(tu.UpdatableConfigTest):

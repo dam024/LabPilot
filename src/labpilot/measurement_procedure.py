@@ -339,7 +339,7 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
         # Makes sure the experiment is running
         if self.window is not None and not self.window.is_experiment_running.get():
             self.window.clear_all_plots()
-            self.window.start_updates()
+            self.window.start_updates(wait_for_start=True)
 
         # Update all the recording informations
         RecordingManager.main().start_recording(self, self.record_all_readers)

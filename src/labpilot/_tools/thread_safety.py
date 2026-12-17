@@ -14,6 +14,19 @@ import labpilot._logging as log
 from labpilot import config
 
 
+class CallbackEvent(threading.Event):
+    """Defines an event that supports callbacks"""
+
+    def __init__(self, callback: Callable | None = None) -> None:
+        super().__init__()
+        self.callback = callback
+
+    def set(self) -> None:
+        super().set()
+        if self.callback:
+            self.callback()
+
+
 class ThreadExecutorResult[R]:
     def __init__(
         self, func: Callable[..., R], args: Tuple[Any, ...], kwargs: Dict[str, Any]
@@ -132,11 +145,11 @@ _executor: MainThreadExecutor | None = None
 #    return _root
 
 
-def threadSafe[R](func: Callable[..., R]):
+def threadSafe[**P, R](func: Callable[P, R]) -> Callable[P, ThreadExecutorResult[R]]:
     """Creates a function wrapper that automatically executes code in the main thread if necessary. Therefore, all the code called in the function will be thread safe!"""
 
     @functools.wraps(func)
-    def wrapper(*args, **kwargs) -> ThreadExecutorResult[R]:
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> ThreadExecutorResult[R]:
         if threading.current_thread() is threading.main_thread():
             executor_result = ThreadExecutorResult(func, args, kwargs)
             executor_result._execute()
