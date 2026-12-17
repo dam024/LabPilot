@@ -385,6 +385,8 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
         save_data = False
         try:
             data = self.execute()
+
+            self.log_data(data)
             # Save the data
             if not self.execute_stop_event.is_set():
                 self.save(data)

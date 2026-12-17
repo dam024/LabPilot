@@ -9,7 +9,7 @@ import labpilot.analysis as ana
 import labpilot.GUI.mainGUI as mainGUI
 import labpilot._tools.utility_classes as uc
 from labpilot.scripting.controller import Controller
-from labpilot import config
+from labpilot import config, measurement_procedure
 
 
 import labpilot.utils as utils
@@ -99,6 +99,10 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
         self.control_thread_thread.join()
         config._synchronous_thread = None
 
+    def on_close(self):
+        logger.info("On close...")
+        self.control_thread_stop_event.set()
+
     def _execute_control_thread(self):
         """Run the user's control code and quit the application when done.
 
@@ -108,12 +112,18 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
         """
         assert self.control_thread is not None
         assert self.app is not None
+        self.control_thread_stop_event = threading.Event()
+
+        # Requests the thread to quit if the user closes the app
+        self.window.on_close_signal.connect(self.on_close)
 
         # Start the control thread
         try:
             self._last_control_thread_result = self.control_thread(
-                Controller(self.window)
+                Controller(self.window, self.control_thread_stop_event)
             )
+        except measurement_procedure.StopProcedureRequest:
+            logger.info("Script stopped by the user")
         except Exception as e:
             logger.error(e, exc_info=True)
             self._last_control_thread_result = None

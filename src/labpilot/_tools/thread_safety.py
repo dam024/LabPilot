@@ -23,7 +23,8 @@ class CallbackEvent(threading.Event):
 
     def set(self) -> None:
         super().set()
-        if self.callback:
+        print("Event set!!!")
+        if self.callback is not None:
             self.callback()
 
 

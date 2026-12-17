@@ -7,7 +7,7 @@ from typing import Dict, List, Type
 
 # import matplotlib.pyplot as plt
 
-from PySide6.QtCore import QMargins, Qt, QTimer
+from PySide6.QtCore import QMargins, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -110,6 +110,8 @@ def combine_meta(*bases):
 # Main Window
 # --------------------------------------
 class MainWindow(QMainWindow, BindingSupport):
+    on_close_signal = Signal()
+
     def __init__(self, views: List[ana.View], mainGUIloop: MainGUILoop):
         super().__init__()
 
@@ -253,6 +255,8 @@ class MainWindow(QMainWindow, BindingSupport):
         ]
 
     def closeEvent(self, event):
+        logger.info("Window closed")
+        self.on_close_signal.emit()
         self.on_close()
         super().closeEvent(event)
 

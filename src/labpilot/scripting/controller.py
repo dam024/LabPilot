@@ -16,6 +16,7 @@ See also:
     ``src/scripting_example.py`` for a complete usage tutorial.
 """
 from pathlib import Path
+import threading
 from typing import List, Type
 
 from PySide6.QtWidgets import QPushButton
@@ -47,13 +48,14 @@ class Controller:
         window (MainWindow): The application main window being controlled.
     """
 
-    def __init__(self, window: MainWindow) -> None:
+    def __init__(self, window: MainWindow, stop_event: threading.Event) -> None:
         """Create a controller bound to a running application window.
 
         Args:
             window (MainWindow): The application main window to control.
         """
         self.window = window
+        self.stop_event = stop_event
         super().__init__()
 
     @property
@@ -81,6 +83,7 @@ class Controller:
         if not self.window.is_experiment_running.get():
             self.window.clear_all_plots()
             self.window.start_updates(readers=readers, wait_for_start=True)
+        self.can_stop()
 
     def start_recording(
         self, readers: List[LiveDataReader | Type[LiveDataReader]] | None = None
@@ -106,6 +109,7 @@ class Controller:
             )
 
         RecordingManager.main().start_recording(self)
+        self.can_stop()
 
     def stop_experiment(self):
         """Stops the experiment (all acquisition threads).
@@ -164,6 +168,8 @@ class Controller:
                 description=description,
             )
 
+        self.can_stop()
+
     def set_active_view(self, view: View | Type[View]):
         """Select the view displayed by the GUI while the script runs.
 
@@ -174,3 +180,18 @@ class Controller:
             view (View | Type[View]): The view (or view class) to display.
         """
         self.window.active_view_name = view.name
+        self.can_stop()
+
+    def can_stop(self):
+        """Indicates that the control loop can stop here if necessary"""
+        if self.stop_event.is_set():
+            if (
+                mp.MeasurementProcedure.procedure_running
+                and mp.MeasurementProcedure.running_procedure is not None
+            ):
+                mp.MeasurementProcedure.running_procedure.stop()
+                mp.MeasurementProcedure.running_procedure.join()
+
+            self.stop_experiment()
+
+            raise mp.StopProcedureRequest()
