@@ -37,7 +37,6 @@ import re
 import threading
 import traceback
 from typing import TYPE_CHECKING, List
-from labpilot.GUI.binding import Status
 import numpy as np
 import os
 from PySide6.QtWidgets import QWidget
@@ -47,13 +46,14 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+from labpilot.GUI.binding import Status
 from labpilot import config
 import labpilot.DataReceiver as dr
 import labpilot.analysis as ana
 from labpilot.GUI.parameters import GUIParameter, GUIParametrable
 import labpilot.GUI.objects as gui_obj
 from labpilot.recording_manager import RecordingManager
-from labpilot._tools.thread_safety import concurrently
+from labpilot._tools.thread_safety import concurrently, CallbackEvent
 
 if TYPE_CHECKING:
     import labpilot.GUI.mainGUI as mainGUI
@@ -127,7 +127,7 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
         self._check_for_property("dirname", str)
         self.data_lock = threading.Lock()
         self._current_data = None
-        self.execute_stop_event = threading.Event()
+        self.execute_stop_event = CallbackEvent()
         super().__init__()
 
     @property

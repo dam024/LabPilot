@@ -428,6 +428,7 @@ class TestMeasurementProcedureStop(du.UpdatableConfigTest):
 
         # After stop, the event should still be set (it's a one-time trigger)
         # But the method doesn't clear it, which is correct behavior
+        self.assertTrue(self.procedure.execute_stop_event.is_set())
 
 
 class TestMeasurementProcedureStopProcedureRequest(du.UpdatableConfigTest):

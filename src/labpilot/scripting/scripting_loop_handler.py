@@ -5,6 +5,7 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+from labpilot._tools import thread_safety
 import labpilot.analysis as ana
 import labpilot.GUI.mainGUI as mainGUI
 import labpilot._tools.utility_classes as uc
@@ -47,6 +48,16 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
     """Code that will control the application while in scripting mode"""
     control_thread_thread: threading.Thread | None = None
     """Thread where the control code is executed"""
+
+    def __init__(
+        self,
+        thread_executor: Type[
+            thread_safety.ThreadExecutor
+        ] = thread_safety.MainThreadExecutor,
+    ):
+        super().__init__(thread_executor)
+
+        self.control_thread_stop_event = thread_safety.CallbackEvent()
 
     def launch_main_thread(self):
         """Initialize the plots of every view with the matplotlib backend.
@@ -96,11 +107,15 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
         self.app.exec()
 
         # Remove the synchronous thread once it's done
-        self.control_thread_thread.join()
+        logger.info("Waiting for control thread to complete...")
+        # self.control_thread_thread.join()
+        assert thread_safety._executor is not None
+        while self.control_thread_thread.is_alive():
+            thread_safety._executor.main_thread_execute()
+
         config._synchronous_thread = None
 
     def on_close(self):
-        logger.info("On close...")
         self.control_thread_stop_event.set()
 
     def _execute_control_thread(self):
@@ -112,7 +127,6 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
         """
         assert self.control_thread is not None
         assert self.app is not None
-        self.control_thread_stop_event = threading.Event()
 
         # Requests the thread to quit if the user closes the app
         self.window.on_close_signal.connect(self.on_close)
@@ -124,6 +138,8 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
             )
         except measurement_procedure.StopProcedureRequest:
             logger.info("Script stopped by the user")
+            self._last_control_thread_result = None
+            exit()
         except Exception as e:
             logger.error(e, exc_info=True)
             self._last_control_thread_result = None
@@ -145,6 +161,9 @@ class ScriptingLoopHandler(mainGUI.MainGUILoop, uc.GlobalUniqueInstance):
         """
         for view in self.views:
             if isinstance(view, type):
+                # If that's a measurement procedure, set the stop event as being the same as the one for the current control loop, because if we stop the control loop, we need to MeasurementProcedure to stop at the same time. Otherwise, it will hang the shutdown until the procedure is completed!
+                if isinstance(view, measurement_procedure.MeasurementProcedure):
+                    view.execute_stop_event = self.control_thread_stop_event
                 return view
 
         raise ObjectNotFoundError(

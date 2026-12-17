@@ -23,8 +23,6 @@ readers and views live in ``src/readers`` and ``src/views`` respectively.
 ================================================================================
 """
 
-import time
-
 # ----------------------------------------------------------------------------------
 # Step 0: imports
 # ----------------------------------------------------------------------------------
@@ -116,7 +114,9 @@ def control_thread(controller: Controller):
     # In this simple example we just sleep for 5 seconds; for real
     # measurements you would typically wait for a condition (file complete,
     # signal acquired, ...) instead of a fixed duration.
-    time.sleep(5)
+    controller.sleep(5)
+
+    controller.can_stop()
 
     # Stop the recording.
     # ``foldername`` selects the output folder and ``description`` is free text
@@ -136,7 +136,8 @@ def control_thread(controller: Controller):
 
     # Take a new recording with the new parameter value.
     controller.start_recording()
-    time.sleep(5)
+    controller.sleep(5)
+    controller.can_stop()
     controller.stop_recording(
         foldername="test2", description="This is a description!!!"
     )

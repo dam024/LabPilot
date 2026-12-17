@@ -171,7 +171,7 @@ def begin_scripting_with[
     config_path: str | Path,
     control_thread: Callable[[Controller], R],
     logging_level: int = logging.FATAL,
-) -> Tuple[ScriptingLoopHandler, R]:
+) -> Tuple[ScriptingLoopHandler, R | None]:
     ...
 
 
@@ -220,7 +220,7 @@ def begin_scripting_with[
     Returns:
         Tuple[ScriptingLoopHandler, R | None]: The loop handler and the value
         returned by ``control_thread`` (``None`` when no control thread was
-        provided).
+        provided OR when an error occured).
     """
     # Load the configuration
     config.read(config_path)
@@ -244,7 +244,7 @@ def begin_scripting_with[
     loop.start()
 
     if control_thread is not None:
-        value = cast(R, loop.get_value())
+        value = cast(R | None, loop.get_value())
         return loop, value
 
     return loop, None

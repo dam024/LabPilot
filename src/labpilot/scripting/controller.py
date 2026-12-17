@@ -27,6 +27,7 @@ from labpilot.analysis import View
 import labpilot.measurement_procedure as mp
 from labpilot.recording_manager import RecordingManager
 from labpilot import config
+import labpilot._tools.thread_safety
 
 
 class Controller:
@@ -48,7 +49,11 @@ class Controller:
         window (MainWindow): The application main window being controlled.
     """
 
-    def __init__(self, window: MainWindow, stop_event: threading.Event) -> None:
+    def __init__(
+        self,
+        window: MainWindow,
+        stop_event: labpilot._tools.thread_safety.CallbackEvent,
+    ) -> None:
         """Create a controller bound to a running application window.
 
         Args:
@@ -133,10 +138,11 @@ class Controller:
                 )
 
             self.window.stop_updates()
-
             # Wait for all readers to stop
             for reader in self.readers:
                 reader.join()
+
+        self.can_stop()
 
     def stop_recording(self, foldername: str, description: str):
         """Stops the current recording and saves the data to disk.
@@ -185,13 +191,19 @@ class Controller:
     def can_stop(self):
         """Indicates that the control loop can stop here if necessary"""
         if self.stop_event.is_set():
-            if (
-                mp.MeasurementProcedure.procedure_running
-                and mp.MeasurementProcedure.running_procedure is not None
-            ):
-                mp.MeasurementProcedure.running_procedure.stop()
-                mp.MeasurementProcedure.running_procedure.join()
+            # If anything is still running, stops everything, because it will hang the shutdown until everything has completed
+            if self.window.is_experiment_running.get():
+                if (
+                    mp.MeasurementProcedure.procedure_running
+                    and mp.MeasurementProcedure.running_procedure is not None
+                ):
+                    mp.MeasurementProcedure.running_procedure.stop()
+                    mp.MeasurementProcedure.running_procedure.join()
 
-            self.stop_experiment()
+                self.stop_experiment()
 
             raise mp.StopProcedureRequest()
+
+    def sleep(self, timeout: float):
+        """Sleeps for a given amount of time without blocking the main thread"""
+        self.stop_event.wait(timeout=timeout)

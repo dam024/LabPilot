@@ -208,7 +208,8 @@ class MainWindow(QMainWindow, BindingSupport):
             # self.plot_timer.start(value)
             self.plot_timer.setInterval(value)
 
-    @Binding
+    # Note: This must be a Status, because we don't want this value to be saved. The currently active view is saved with the at window closure (see `self.on_close`)
+    @Status
     def active_view_name(cls) -> str:
         """Name of the view that is active"""
         return ""

@@ -43,15 +43,37 @@ Threading model notes (why tests 12-15 look the way they do):
   observable, the failure is a clean assertion error and never a hang. In the
   current implementation the collector threads terminate quickly enough that
   the bounded waits succeed (i.e. the contract holds "eventually, promptly").
+
+Shutdown during procedure execution (``TestControllerShutdownDuringProcedure``):
+
+* When the user shuts down the application WHILE a MeasurementProcedure is
+  being executed by the control loop, the procedure's
+  ``execute_stop_event`` must be set. The wiring that makes this possible is
+  ``ScriptingLoopHandler.get_view``: for a view that is a
+  MeasurementProcedure it replaces ``execute_stop_event`` with the handler's
+  ``control_thread_stop_event`` (the SAME object), so the GUI shutdown
+  (``ScriptingLoopHandler.on_close``) signals the running procedure directly.
+* Once the procedure thread has completed (``_treat_procedure`` finished and
+  the class-level running state was reset), the event MUST REMAIN SET: nothing
+  in the completion path may clear it. A cleared event would silently "absorb"
+  the shutdown, letting a later ``execute_procedure`` re-arm the procedure and
+  hang the application shutdown.
+* The tests below reproduce this situation with a purpose-built
+  MeasurementProcedure implementation (``ShutdownProbeProcedure``) whose
+  ``execute()`` is a long measurement loop that observes the stop event through
+  ``log_data`` (the documented early-stop contract).
 """
 from __future__ import annotations
 
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
-from typing import Callable, List, Type
+from typing import Any, Callable, List, Type
 from unittest.mock import MagicMock
+
+import numpy as np
 
 from PySide6.QtWidgets import QApplication
 
@@ -63,6 +85,7 @@ import labpilot.recording_manager as rm
 import labpilot._tools.thread_safety as thread_safety
 from labpilot.GUI.mainGUI import MainGUILoop, MainWindow
 from labpilot.scripting.controller import Controller
+from labpilot.scripting.scripting_loop_handler import ScriptingLoopHandler
 
 import tests.dummy_classes as dc
 import tests.utils as tu
@@ -98,8 +121,13 @@ class TestController(tu.UpdatableConfigTest):
     """Basic behavior tests for Controller (items 1-11) plus the
     thread-semantics tests that only need a MagicMock window (items 14-15)."""
 
+    def setUp(self) -> None:
+        self.stop_event = thread_safety.CallbackEvent()
+        return super().setUp()
+
     def tearDown(self) -> None:
         tu.config._synchronous_thread = None
+        self.stop_event.clear()
         return super().tearDown()
 
     # ------------------------------------------------------------------
@@ -160,7 +188,7 @@ class TestController(tu.UpdatableConfigTest):
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
         self.assertFalse(window.is_experiment_running.get())
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
 
         controller.start_experiment()
 
@@ -174,7 +202,7 @@ class TestController(tu.UpdatableConfigTest):
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=True)
         self.assertTrue(window.is_experiment_running.get())
-        controller = Controller(window)
+        controller = Controller(window, stop_event=self.stop_event)
 
         controller.start_experiment()
 
@@ -190,7 +218,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=True)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
 
         controller.stop_experiment()
 
@@ -202,7 +230,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
 
         controller.stop_experiment()
 
@@ -215,7 +243,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=True)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         self.set_procedure_running(dc.InsertionLoss())
 
         with self.assertRaises(RuntimeError):
@@ -234,7 +262,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         manager = rm.RecordingManager.main()
         self.assertFalse(manager.is_recording)
         self.set_procedure_running(dc.InsertionLoss())
@@ -256,7 +284,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         manager = rm.RecordingManager.main()
 
         controller.start_recording()
@@ -283,7 +311,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         manager = rm.RecordingManager.main()
         self.assertFalse(manager.is_recording)
 
@@ -302,7 +330,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=False)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         manager = rm.RecordingManager.main()
 
         controller.start_recording()
@@ -322,7 +350,7 @@ class TestController(tu.UpdatableConfigTest):
         # To make sure the controller code is executed synchronously
         tu.config._synchronous_thread = threading.current_thread()
         window = self.make_mock_window(experiment_running=True)
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         manager = rm.RecordingManager.main()
 
         controller.start_recording()
@@ -351,7 +379,7 @@ class TestController(tu.UpdatableConfigTest):
         window = MainWindow([view1, view2], loop)
         self.addCleanup(window.remove_log_handler)
 
-        controller = Controller(window)
+        controller = Controller(window, self.stop_event)
         self.assertEqual(view1.name, "view1")
 
         controller.set_active_view(view2)
@@ -366,7 +394,7 @@ class TestController(tu.UpdatableConfigTest):
         # `active_view_name` merely stores an attribute; there is no Binding
         # machinery, so select_active_view/active_view are NOT exercised.
         mock_window = self.make_mock_window()
-        Controller(mock_window).set_active_view(view2)
+        Controller(mock_window, self.stop_event).set_active_view(view2)
         self.assertEqual(mock_window.active_view_name, "view2")
         self.assertIsNot(mock_window.active_view, view2)
 
@@ -434,12 +462,14 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         cls.app = QApplication.instance() or QApplication([])
 
     def setUp(self) -> None:
+        self.stop_event = thread_safety.CallbackEvent()
         # Deactivate data saving on the background thread, otherwise it creates too much overhead
         bgs.BackgroundSaveThread.main().addSaveAction = MagicMock()
         bgs.BackgroundSaveThread.main().addMoveAction = MagicMock()
         return super().setUp()
 
     def tearDown(self) -> None:
+        self.stop_event.clear()
         tu.config._synchronous_thread = None
         self.controller.mainLoop.stop_threads()
 
@@ -498,7 +528,7 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         tu.config._synchronous_thread = threading.current_thread()
         result = self.build_real_setup()
         loop, window = result.result()
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         started: dict[str, threading.Event] = {}
         for reader in loop.readers:
@@ -541,7 +571,7 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         tu.config._synchronous_thread = threading.current_thread()
         result = self.build_real_setup()
         loop, window = result.result()
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         started: dict[str, threading.Event] = {}
         for reader in loop.readers:
@@ -588,7 +618,7 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         tu.config._synchronous_thread = threading.current_thread()
         result = self.build_real_setup()
         loop, window = result.result()
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         stopped: dict[str, threading.Event] = {}
         for reader in loop.readers:
@@ -643,7 +673,7 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         loop, window = result.result()
 
         # Setup all readers
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         started: dict[str, threading.Event] = {}
         for reader in loop.readers:
@@ -701,7 +731,7 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         loop, window = result.result()
 
         # Setup all readers
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         started: dict[str, threading.Event] = {}
         for reader in loop.readers:
@@ -769,12 +799,11 @@ class TestControllerThreading(tu.UpdatableConfigTest):
         marshalled to and executed on the MAIN thread, freezing it until the
         slowest instrument has started.
         """
-        print("My Test")
         # Time an "instrument" spends connecting during on_start
         SLOW_STARTUP_S = 0.5
 
         loop, window = self.build_real_setup().result()
-        self.controller = Controller(window)
+        self.controller = Controller(window, self.stop_event)
 
         # Heartbeat counter: incremented every time the main thread executes a
         # queued job. If the main thread stays free while the instruments
@@ -847,3 +876,627 @@ class TestControllerThreading(tu.UpdatableConfigTest):
                 f"during on_start: the wait for reader start-up must happen on the "
                 f"control thread that called start_experiment, not on the main thread",
             )
+
+
+# ----------------------------------------------------------------------------------
+# Application shutdown WHILE a MeasurementProcedure runs: the contract on
+# ``MeasurementProcedure.execute_stop_event``.
+#
+# Situation under test (reproduced from scratch, without importing the example
+# script): the control loop starts a MeasurementProcedure; while its ``execute()``
+# is running on a background thread, the user shuts the application down. Two
+# properties must hold:
+#
+#   1. the procedure's ``execute_stop_event`` gets SET (the shutdown signal
+#      reaches the running procedure);
+#   2. once the procedure thread has completed, the event REMAINS SET (the
+#      completion path must not clear it, otherwise the shutdown signal is lost).
+# ----------------------------------------------------------------------------------
+
+
+class ShutdownProbeProcedure(mp.MeasurementProcedure):
+    """Purpose-built MeasurementProcedure for the shutdown-during-procedure tests.
+
+    Its ``execute()`` implements a long measurement loop, following the pattern
+    documented on :meth:`MeasurementProcedure.execute`:
+
+    * it sets ``execute_started`` as its first action, so the test knows the
+      procedure thread is ACTUALLY running before it triggers the shutdown;
+    * every iteration calls :meth:`MeasurementProcedure.log_data`, which raises
+      :class:`~labpilot.measurement_procedure.StopProcedureRequest` as soon as
+      ``execute_stop_event`` is set -- this is the only sanctioned way for a
+      user implementation to observe an early stop;
+    * the ``StopProcedureRequest`` is caught inside ``execute()`` (documented
+      cleanup contract) and recorded in ``stop_observed``.
+
+    The loop is bounded (``n_steps`` x ``step_delay``) so the test can never
+    hang, even if the stop event is never observed.
+    """
+
+    name: str = "Shutdown Probe"
+    dirname: str = "shutdown_probe"
+
+    #: Number of steps in the simulated measurement loop
+    n_steps: int = 500
+    #: Delay between two steps [s]: the whole loop lasts n_steps * step_delay
+    step_delay: float = 0.01
+
+    def __init__(self) -> None:
+        # Standalone instance (no application wiring): make sure the
+        # attributes touched by MeasurementProcedure.execute_procedure exist
+        self.graphs: List[Any] = []
+        self.readers: List[LiveDataReader] = []
+        #: Records that execute() observed the stop (StopProcedureRequest)
+        self.stop_observed: bool = False
+        #: Set when execute() actually starts, so the test can time the shutdown
+        self.execute_started = threading.Event()
+        super().__init__()
+
+    def execute(self) -> np.ndarray:
+        self.execute_started.set()
+        data = np.zeros((1, self.n_steps))
+        try:
+            for i in range(self.n_steps):
+                time.sleep(self.step_delay)
+                data[0, i] = i
+                # Raises StopProcedureRequest as soon as execute_stop_event is set
+                self.log_data(data, progress=i)
+        except mp.StopProcedureRequest:
+            # Documented early-stop cleanup contract for user implementations
+            self.stop_observed = True
+        return data
+
+    def refresh_plots(self):
+        # Nothing to plot in this probe implementation
+        pass
+
+
+class _FakeRunningExperimentWindow:
+    """Minimal stand-in for ``MainWindow`` exposing only what ``Controller`` uses.
+
+    A plain ``MagicMock`` cannot be used for the ``Controller.can_stop`` test:
+    ``Controller.can_stop`` delegates to ``Controller.stop_experiment``, which
+    ends with another ``can_stop()`` call. With a bare mock,
+    ``is_experiment_running.get()`` would keep returning ``True`` forever and
+    the two methods would recurse infinitely. Here ``stop_updates`` actually
+    flips the experiment state, exactly like the real MainWindow does.
+    """
+
+    class _RunningFlag:
+        def __init__(self, running: bool) -> None:
+            self._running = running
+
+        def get(self) -> bool:
+            return self._running
+
+    def __init__(self) -> None:
+        self.is_experiment_running = self._RunningFlag(True)
+        self.mainGuiLoop = types.SimpleNamespace(readers=[])
+        self.stop_updates_calls = 0
+
+    def stop_updates(self, *args, **kwargs) -> None:
+        self.stop_updates_calls += 1
+        self.is_experiment_running._running = False
+
+
+class TestControllerShutdownDuringProcedure(tu.UpdatableConfigTest):
+    """Shutdown of the application WHILE a MeasurementProcedure is running.
+
+    Critical properties verified here:
+
+    1. While the procedure's ``execute()`` is running and the user shuts the
+       application down, ``procedure.execute_stop_event`` must be SET, and the
+       running procedure must observe it (``log_data`` raises
+       ``StopProcedureRequest`` inside ``execute()``).
+    2. Once the procedure thread has completed, the event must REMAIN SET.
+
+    Both shutdown entry points are covered:
+
+    * the GUI shutdown itself (``ScriptingLoopHandler.on_close``, i.e. what the
+      window close signal triggers);
+    * the control loop noticing the shutdown at its next checkpoint
+      (``Controller.can_stop``).
+
+    All waits are bounded, so a contract violation surfaces as a clean
+    assertion error, never a hang.
+    """
+
+    #: Bound for every wait done in these tests [s]
+    WAIT_TIMEOUT = 10.0
+
+    def setUp(self) -> None:
+        # The procedure running-state is tracked at CLASS level: make sure a
+        # leak from a previous test cannot mask the behaviour under test, and
+        # that nothing leaks out of these tests.
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "procedure_running",
+            mp.MeasurementProcedure.procedure_running,
+        )
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "running_procedure",
+            mp.MeasurementProcedure.running_procedure,
+        )
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "running_threadpool",
+            mp.MeasurementProcedure.running_threadpool,
+        )
+        self.assertFalse(mp.MeasurementProcedure.procedure_running)
+        self.assertIsNone(mp.MeasurementProcedure.running_procedure)
+        tu.config._synchronous_thread = None
+        return super().setUp()
+
+    def tearDown(self) -> None:
+        tu.config._synchronous_thread = None
+        return super().tearDown()
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    def make_scripting_session(self) -> tuple[ScriptingLoopHandler, ShutdownProbeProcedure]:
+        """Create a REAL ``ScriptingLoopHandler`` with a procedure registered as view.
+
+        ``ScriptingLoopHandler.get_view`` performs the production wiring under
+        test: for a view that is a MeasurementProcedure it replaces
+        ``execute_stop_event`` with the handler's ``control_thread_stop_event``
+        (the same object). The identity of the two is asserted here, because it
+        is the mechanism that propagates the shutdown to the procedure.
+        """
+        handler = ScriptingLoopHandler(
+            thread_executor=thread_safety.TestThreadExecutor
+        )
+        procedure = ShutdownProbeProcedure()
+        handler.views = [procedure]
+
+        view = handler.get_view(ShutdownProbeProcedure)
+        self.assertIs(view, procedure)
+        # The wiring: the procedure's stop event IS the control loop's stop event
+        self.assertIs(
+            procedure.execute_stop_event,
+            handler.control_thread_stop_event,
+            "ScriptingLoopHandler.get_view must share the control-loop stop event "
+            "with the MeasurementProcedure, otherwise the shutdown cannot reach "
+            "the running procedure",
+        )
+        self.assertFalse(procedure.execute_stop_event.is_set())
+        return handler, procedure
+
+    def wait_until_procedure_completed(self) -> None:
+        """Bounded wait until the procedure thread has completed, i.e. until
+        ``_treat_procedure`` has finished and reset the class-level running state."""
+        deadline = time.perf_counter() + self.WAIT_TIMEOUT
+        while mp.MeasurementProcedure.procedure_running:
+            if time.perf_counter() > deadline:
+                self.fail(
+                    "The running MeasurementProcedure never completed: "
+                    "execute_stop_event was set but the procedure did not stop"
+                )
+            time.sleep(0.01)
+        # The thread pool must be fully shut down as well
+        mp.MeasurementProcedure.join()
+        self.assertFalse(mp.MeasurementProcedure.procedure_running)
+        self.assertIsNone(mp.MeasurementProcedure.running_procedure)
+        self.assertIsNone(mp.MeasurementProcedure.running_threadpool)
+
+    # ------------------------------------------------------------------
+    # Shutdown triggered by the GUI close (ScriptingLoopHandler.on_close)
+    # ------------------------------------------------------------------
+    def test_user_shutdown_while_procedure_runs_sets_stop_event_and_it_stays_set(self):
+        """The user shuts the application down while the procedure is executing.
+
+        Property 1: ``execute_stop_event`` is set and observed by the running
+        procedure. Property 2: the event remains set once the procedure thread
+        has completed.
+        """
+        handler, procedure = self.make_scripting_session()
+        self.assertFalse(procedure.execute_stop_event.is_set())
+
+        # Start the procedure: execute() now runs on a background thread
+        procedure.execute_procedure()
+
+        # Bounded wait until the procedure is ACTUALLY running
+        self.assertTrue(
+            procedure.execute_started.wait(timeout=self.WAIT_TIMEOUT),
+            "The procedure's execute() never started",
+        )
+        self.assertTrue(mp.MeasurementProcedure.procedure_running)
+
+        # >>> The user shuts the application down: the window close signal
+        # triggers ScriptingLoopHandler.on_close -> control_thread_stop_event.set()
+        handler.on_close()
+
+        # PROPERTY 1: the procedure's execute_stop_event is set while it runs.
+        # (It is the very same object as the control-loop stop event, so the
+        # shutdown signal reaches the running procedure immediately.)
+        self.assertTrue(
+            procedure.execute_stop_event.is_set(),
+            "execute_stop_event was not set when the application shut down "
+            "during the procedure",
+        )
+
+        # The procedure must COMPLETE (bounded) and observe the stop through
+        # the documented contract (log_data raising StopProcedureRequest)
+        self.wait_until_procedure_completed()
+        self.assertTrue(
+            procedure.stop_observed,
+            "The running procedure never observed the stop event: its execute() "
+            "did not see a StopProcedureRequest from log_data",
+        )
+
+        # PROPERTY 2: once the thread has completed, the event REMAINS SET.
+        # Nothing in the completion path (_treat_procedure: end_recording,
+        # class-state reset, ...) may clear it.
+        self.assertTrue(
+            procedure.execute_stop_event.is_set(),
+            "execute_stop_event was cleared after the procedure thread completed: "
+            "the shutdown signal must remain set once the application shut down",
+        )
+        # ... and it stays set on the control loop's event as well
+        self.assertTrue(handler.control_thread_stop_event.is_set())
+
+    # ------------------------------------------------------------------
+    # Shutdown noticed by the control loop at its next checkpoint
+    # (Controller.can_stop)
+    # ------------------------------------------------------------------
+    def test_shutdown_detected_by_controller_can_stop_stops_procedure_and_event_stays_set(self):
+        """The application shuts down while the procedure runs; the control loop
+        notices it at its next checkpoint via ``Controller.can_stop``.
+
+        ``can_stop`` must stop the running procedure (``stop()`` + ``join()``),
+        stop the experiment and raise ``StopProcedureRequest``. After that:
+        the event must be set and must remain set once the procedure thread has
+        completed.
+        """
+        handler, procedure = self.make_scripting_session()
+        window = _FakeRunningExperimentWindow()
+        controller = Controller(window, handler.control_thread_stop_event)
+
+        # Start the procedure: execute() now runs on a background thread
+        procedure.execute_procedure()
+        self.assertTrue(
+            procedure.execute_started.wait(timeout=self.WAIT_TIMEOUT),
+            "The procedure's execute() never started",
+        )
+
+        # >>> The application shuts down: the shared stop event is set
+        handler.on_close()
+
+        # PROPERTY 1: the event is set (shared with the control loop's event)
+        self.assertTrue(procedure.execute_stop_event.is_set())
+
+        # The control loop notices the shutdown at its next checkpoint...
+        with self.assertRaises(mp.StopProcedureRequest):
+            controller.can_stop()
+
+        # ... which must have stopped and joined the running procedure
+        self.wait_until_procedure_completed()
+        self.assertTrue(procedure.stop_observed)
+        # The experiment was stopped exactly once
+        self.assertEqual(window.stop_updates_calls, 1)
+
+        # PROPERTY 2: the event remains set after the procedure thread completed
+        self.assertTrue(
+            procedure.execute_stop_event.is_set(),
+            "execute_stop_event was cleared after the procedure thread completed "
+            "during a Controller.can_stop shutdown",
+        )
+        self.assertTrue(handler.control_thread_stop_event.is_set())
+
+
+class TestShutdownSafety(tu.UpdatableConfigTest):
+    """Safety of the shutdown mechanism: NO thread may hang indefinitely.
+
+    The shutdown mechanism is cooperative:
+
+    * the GUI close (``MainWindow.closeEvent`` -> ``on_close_signal`` ->
+      ``ScriptingLoopHandler.on_close``) sets the control-loop stop event, which
+      IS the running procedure's ``execute_stop_event`` (wired by
+      ``ScriptingLoopHandler.get_view``);
+    * a well-behaved procedure observes it through ``log_data`` (which raises
+      ``StopProcedureRequest``) and its ``execute()`` returns;
+    * the control loop notices it at its next checkpoint (``can_stop``/``sleep``);
+    * ``MainLoop.launch_main_thread``'s finally block then stops the readers and
+      the background save thread and joins their collector threads.
+
+    Several ``join``/``shutdown(wait=True)`` calls in that chain have NO timeout
+    (``Controller.stop_experiment``, ``MeasurementProcedure.join``,
+    ``MainLoop.launch_main_thread``). The tests below prove that, when the user
+    contracts are honoured, every thread created during a shutdown actually
+    TERMINATES in bounded time -- i.e. no join can block forever:
+
+    1. ``test_shutdown_during_procedure_terminates_every_thread_promptly``:
+       full end-to-end shutdown with REAL application threads (real readers,
+       real procedure pool, control thread, background save thread). The main
+       thread emulates ``ScriptingLoopHandler.main_thread_loop``'s
+       "drain the executor while the control thread is alive" loop; afterwards
+       every thread must be gone.
+    2. ``test_controller_sleep_unblocks_promptly_when_shutdown_arrives``:
+       ``Controller.sleep`` must return as soon as the shutdown is requested,
+       not after its full timeout.
+    3. ``test_shutdown_checkpoints_are_idempotent_and_never_deadlock``:
+       after the shutdown, ``can_stop``/``sleep`` checkpoints must keep raising
+       / returning immediately, forever (a shutdown must not be a one-shot that
+       can deadlock a late checkpoint).
+    """
+
+    #: Bound for every wait done in these tests [s]
+    WAIT_TIMEOUT = 10.0
+
+    def setUp(self) -> None:
+        # Make sure no stale class-level procedure state leaks in from elsewhere
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "procedure_running",
+            mp.MeasurementProcedure.procedure_running,
+        )
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "running_procedure",
+            mp.MeasurementProcedure.running_procedure,
+        )
+        self.addCleanup(
+            setattr,
+            mp.MeasurementProcedure,
+            "running_threadpool",
+            mp.MeasurementProcedure.running_threadpool,
+        )
+        # Disable data saving on the background thread, otherwise it creates too
+        # much overhead (same pattern as TestControllerThreading)
+        bgs.BackgroundSaveThread.main().addSaveAction = MagicMock()
+        bgs.BackgroundSaveThread.main().addMoveAction = MagicMock()
+        tu.config._synchronous_thread = None
+        return super().setUp()
+
+    def tearDown(self) -> None:
+        tu.config._synchronous_thread = None
+        return super().tearDown()
+
+    # ------------------------------------------------------------------
+    # Helpers
+    # ------------------------------------------------------------------
+    def wait_until(self, predicate, timeout: float) -> bool:
+        """Bounded wait: returns True as soon as ``predicate()`` is truthy."""
+        deadline = time.perf_counter() + timeout
+        while time.perf_counter() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return bool(predicate())
+
+    @staticmethod
+    def alive_thread_names() -> set[str]:
+        return {t.name for t in threading.enumerate()}
+
+    # ------------------------------------------------------------------
+    # 1: End-to-end shutdown with real application threads
+    # ------------------------------------------------------------------
+    def test_shutdown_during_procedure_terminates_every_thread_promptly(self):
+        """A user shutdown during a procedure must terminate EVERY thread:
+        control thread, procedure thread pool, reader collector threads and the
+        background save thread -- in bounded time, with no leaked thread."""
+        QApplication.instance() or QApplication([])
+
+        # Real scripting loop handler + real MainWindow + real readers
+        loop = ScriptingLoopHandler(
+            thread_executor=thread_safety.TestThreadExecutor
+        )
+        loop.views = [dc.TestView()]
+        loop.view_setup()  # instantiates the readers shared by the views
+        loop.active_view = loop.views[0]
+        window = MainWindow(loop.views, loop)
+        self.addCleanup(window.remove_log_handler)
+
+        # Exactly like ScriptingLoopHandler._execute_control_thread does: the
+        # window close signal drives the handler's shutdown callback
+        window.on_close_signal.connect(loop.on_close)
+
+        # Register the procedure exactly like a scripting session does:
+        # get_view shares the control-loop stop event with it
+        procedure = ShutdownProbeProcedure()
+        loop.views.append(procedure)
+        self.assertIs(loop.get_view(ShutdownProbeProcedure), procedure)
+        self.assertIs(
+            procedure.execute_stop_event, loop.control_thread_stop_event
+        )
+
+        controller = Controller(window, loop.control_thread_stop_event)
+        baseline_threads = self.alive_thread_names()
+
+        control_errors: list[BaseException] = []
+        control_thread_done = threading.Event()
+
+        def control_code(controller: Controller):
+            """User-style control loop, mirroring src/scripting_example.py"""
+            try:
+                controller.start_experiment()
+                procedure.execute_procedure()
+                procedure.join()  # the example waits for the procedure here
+                controller.can_stop()  # checkpoint -> raises on shutdown
+            except BaseException as e:  # StopProcedureRequest expected
+                control_errors.append(e)
+            finally:
+                control_thread_done.set()
+
+        control_thread = threading.Thread(
+            target=control_code, args=(controller,), name="shutdown-safety-control"
+        )
+        # Like the real handler: the control thread IS the synchronous thread
+        tu.config._synchronous_thread = control_thread
+        self.addCleanup(setattr, tu.config, "_synchronous_thread", None)
+        control_thread.start()
+
+        # >>> Main thread: emulate ScriptingLoopHandler.main_thread_loop --
+        # keep draining the main-thread executor while the control thread is
+        # alive, and perform the "user shuts down" action while the procedure
+        # is running.
+        shutdown_emitted = threading.Event()
+        deadline = time.perf_counter() + self.WAIT_TIMEOUT
+        while time.perf_counter() < deadline:
+            if not shutdown_emitted.is_set() and procedure.execute_started.is_set():
+                # The user closes the application window while the Measurement
+                # Procedure is executing: closeEvent -> on_close_signal ->
+                # ScriptingLoopHandler.on_close -> control_thread_stop_event.set()
+                window.on_close_signal.emit()
+                shutdown_emitted.set()
+            if not control_thread.is_alive():
+                break
+            self.main_thread_execute()
+            time.sleep(0.005)
+
+        self.assertTrue(
+            shutdown_emitted.is_set(),
+            "The procedure never started within the bounded timeout",
+        )
+        self.assertTrue(
+            control_thread_done.wait(timeout=self.WAIT_TIMEOUT),
+            "HANG: the control thread never finished after the shutdown "
+            "(can_stop/sleep never returned)",
+        )
+        control_thread.join(timeout=self.WAIT_TIMEOUT)
+        self.assertFalse(control_thread.is_alive())
+
+        # The control loop was interrupted exactly once, by the shutdown
+        self.assertEqual(
+            len(control_errors), 1, f"Unexpected control-thread errors: {control_errors}"
+        )
+        self.assertIsInstance(control_errors[0], mp.StopProcedureRequest)
+
+        # PROPERTY (from the previous tests): event set and remains set
+        self.assertTrue(procedure.execute_stop_event.is_set())
+        self.assertTrue(procedure.stop_observed)
+        self.assertFalse(mp.MeasurementProcedure.procedure_running)
+        self.assertIsNone(mp.MeasurementProcedure.running_procedure)
+
+        # NO thread may hang: every reader collector must terminate...
+        for reader in loop.readers:
+            collector = getattr(reader, "collector", None)
+            if collector is not None:
+                collector.join(timeout=self.WAIT_TIMEOUT)
+                self.assertFalse(
+                    collector.is_alive(),
+                    f"HANG: reader '{reader.name}' collector thread is still alive "
+                    f"after the shutdown",
+                )
+            self.assertFalse(
+                reader.is_running,
+                f"Reader '{reader.name}' is still running after the shutdown",
+            )
+
+        # ...the background save thread must stop...
+        self.assertTrue(
+            self.wait_until(
+                lambda: not bgs.BackgroundSaveThread.main().is_running,
+                self.WAIT_TIMEOUT,
+            ),
+            "HANG: the background save thread never stopped after the shutdown",
+        )
+
+        # ...and no thread leaked: everything that was alive before the test is
+        # all that remains alive.
+        leaked = self.wait_until(
+            lambda: (self.alive_thread_names() - baseline_threads) == set(),
+            self.WAIT_TIMEOUT,
+        )
+        self.assertTrue(
+            leaked,
+            "HANG: threads leaked after the shutdown: "
+            f"{self.alive_thread_names() - baseline_threads}",
+        )
+
+    # ------------------------------------------------------------------
+    # 2: Controller.sleep must not block the shutdown
+    # ------------------------------------------------------------------
+    def test_controller_sleep_unblocks_promptly_when_shutdown_arrives(self):
+        """``Controller.sleep`` is the control loop's wait point: when the
+        shutdown arrives DURING the sleep, the sleep must return immediately
+        (it must not burn its full timeout, let alone hang)."""
+        stop_event = thread_safety.CallbackEvent()
+        controller = Controller(_FakeRunningExperimentWindow(), stop_event)
+
+        done = threading.Event()
+        elapsed = [None]
+
+        def sleeper():
+            t0 = time.perf_counter()
+            controller.sleep(60)  # a full minute: must be cut short
+            elapsed[0] = time.perf_counter() - t0
+            done.set()
+
+        thread = threading.Thread(target=sleeper, name="shutdown-safety-sleeper")
+        thread.start()
+        time.sleep(0.1)  # let the sleeper enter the wait
+        stop_event.set()  # >>> the user shuts the application down
+
+        self.assertTrue(
+            done.wait(timeout=self.WAIT_TIMEOUT),
+            "HANG: Controller.sleep never returned after the shutdown was "
+            "requested",
+        )
+        thread.join(timeout=self.WAIT_TIMEOUT)
+        self.assertFalse(thread.is_alive())
+        self.assertLess(
+            elapsed[0],
+            5.0,
+            "Controller.sleep blocked for far longer than the shutdown delay",
+        )
+
+    # ------------------------------------------------------------------
+    # 3: Shutdown checkpoints stay safe after the shutdown
+    # ------------------------------------------------------------------
+    def test_shutdown_checkpoints_are_idempotent_and_never_deadlock(self):
+        """After the shutdown, every checkpoint (``can_stop``, ``sleep``) must
+        keep behaving safely -- raising immediately / returning immediately --
+        no matter how often it is reached. The shutdown event must also REMAIN
+        set throughout (it is the permanent record that the app shut down)."""
+        stop_event = thread_safety.CallbackEvent()
+        window = _FakeRunningExperimentWindow()
+        controller = Controller(window, stop_event)
+
+        stop_event.set()  # >>> the user shuts the application down
+
+        anomalies: list[str] = []
+        done = threading.Event()
+        n_checks = 50
+
+        def hammer():
+            try:
+                for _ in range(n_checks):
+                    # can_stop must raise immediately, every single time
+                    try:
+                        controller.can_stop()
+                        anomalies.append("can_stop did not raise after shutdown")
+                    except mp.StopProcedureRequest:
+                        pass
+                    # sleep must return immediately, every single time
+                    t0 = time.perf_counter()
+                    controller.sleep(30)
+                    if time.perf_counter() - t0 > 1.0:
+                        anomalies.append("Controller.sleep blocked after shutdown")
+            except BaseException as e:  # anything unexpected
+                anomalies.append(f"unexpected exception: {e!r}")
+            finally:
+                done.set()
+
+        thread = threading.Thread(
+            target=hammer, name="shutdown-safety-hammer"
+        )
+        thread.start()
+        self.assertTrue(
+            done.wait(timeout=self.WAIT_TIMEOUT),
+            "HANG: the shutdown checkpoints deadlocked",
+        )
+        thread.join(timeout=self.WAIT_TIMEOUT)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(anomalies, [], f"Unsafe shutdown checkpoints: {anomalies}")
+
+        # can_stop stopped the (fake) experiment exactly once ...
+        self.assertEqual(window.stop_updates_calls, 1)
+        # ... and the shutdown signal remains set permanently
+        self.assertTrue(stop_event.is_set())
