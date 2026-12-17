@@ -465,7 +465,6 @@ class MainWindow(QMainWindow, BindingSupport):
 
         self.mainGuiLoop.stop_threads()
 
-    @thread_safety.threadSafe
     def start_updates(
         self,
         readers: List[LiveDataReader | Type[LiveDataReader]] | None = None,
@@ -482,7 +481,11 @@ class MainWindow(QMainWindow, BindingSupport):
 
         self.experiment_button_text = "Stop Experiments"
 
-        self.plot_timer.start(self.update_interval.get())
+        @thread_safety.threadSafe
+        def start_timer():
+            self.plot_timer.start(self.update_interval.get())
+
+        start_timer()
 
     def ask_recording_folder(self):
         # Choose the default path to show the user as the path of the last recording. If it doesn't exists, use the config.output_dir_data

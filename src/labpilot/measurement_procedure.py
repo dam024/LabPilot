@@ -395,7 +395,7 @@ class MeasurementProcedure(ana.DataAnalysis, ana.View):
             logger.error(e)
             traceback.print_exception(e)
 
-        logger.info(f"Measurement Procedure {self.name} Completed!")
+        logger.info(f"Measurement Procedure '{self.name}'' Completed!")
 
         try:
             self.find_free_foldername()

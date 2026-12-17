@@ -746,3 +746,104 @@ class TestControllerThreading(tu.UpdatableConfigTest):
                     reader.is_running,
                     f"Reader '{reader.name}' was started, while it wasn't supposed to be started",
                 )
+
+    # ------------------------------------------------------------------
+    # Threading contract: when instruments have long start-up times, the
+    # resulting wait must block the CONTROL (scripting) thread that called
+    # ``Controller.start_experiment`` -- never the main (Qt) thread.
+    # ------------------------------------------------------------------
+    def test_slow_instrument_startup_must_not_block_main_thread(self):
+        """A slow instrument start-up must block the control thread only.
+
+        The main thread runs the Qt event loop (emulated here by draining the
+        main-thread executor queue). While the readers perform their (slow)
+        ``on_start`` -- i.e. while the instruments connect and warm up -- the
+        main thread must stay responsive and keep executing queued main-thread
+        jobs.
+
+        With the current implementation this test FAILS, and it must fail for
+        the right reason: ``Controller.start_experiment`` calls the
+        ``@threadSafe``-decorated ``window.start_updates(..., wait_for_start=
+        True)``; when invoked from the control thread, the whole body --
+        including the blocking ``reader.has_started_event.wait()`` loop -- is
+        marshalled to and executed on the MAIN thread, freezing it until the
+        slowest instrument has started.
+        """
+        print("My Test")
+        # Time an "instrument" spends connecting during on_start
+        SLOW_STARTUP_S = 0.5
+
+        loop, window = self.build_real_setup().result()
+        self.controller = Controller(window)
+
+        # Heartbeat counter: incremented every time the main thread executes a
+        # queued job. If the main thread stays free while the instruments
+        # start up, this counter must advance during ``on_start``.
+        heartbeats = [0]
+
+        def heartbeat() -> None:
+            heartbeats[0] += 1
+
+        # How many heartbeats were processed while each reader was starting up
+        heartbeats_during_start: dict[str, int] = {}
+
+        for reader in loop.readers:
+
+            def make_hook(_name: str, _original):
+                def on_start():
+                    before = heartbeats[0]
+                    # Simulate a slow instrument start-up (connection,
+                    # handshake, warm-up, ...)
+                    v = _original()
+                    time.sleep(SLOW_STARTUP_S)
+                    heartbeats_during_start[_name] = heartbeats[0] - before
+                    # Chain to the original implementation: some readers (e.g.
+                    # TestStreamer) rely on on_start for their own setup (e.g.
+                    # initializing `_time` used by time_step)
+                    return v
+
+                return on_start
+
+            reader.on_start = make_hook(reader.name, reader.on_start)
+
+        # The control thread is the scripting thread: it is the thread that
+        # must absorb the start-up wait -- not the main thread
+        control_thread = threading.Thread(
+            target=self.controller.start_experiment, name="control-thread"
+        )
+        tu.config._synchronous_thread = control_thread
+        self.addCleanup(setattr, tu.config, "_synchronous_thread", None)
+        control_thread.start()
+
+        # Emulate the Qt event loop: keep the main thread responsive by
+        # continuously draining the main-thread executor queue while the
+        # control thread starts the experiment.
+        deadline = time.perf_counter() + 30.0
+        assert isinstance(thread_safety._executor, thread_safety.TestThreadExecutor)
+        while control_thread.is_alive() and time.perf_counter() < deadline:
+            thread_safety._executor.call(heartbeat, (), {})
+            self.main_thread_execute()
+            time.sleep(0.01)
+
+        control_thread.join(timeout=5.0)
+        self.assertFalse(control_thread.is_alive(), "The control thread never finished")
+
+        # Sanity: the experiment did start correctly despite the slow instruments
+        self.assertTrue(window.is_experiment_running.get())
+        for reader in loop.readers:
+            self.assertTrue(reader.is_running, f"Reader '{reader.name}' did not start")
+
+        # The actual contract: while the (slow) instruments were starting up,
+        # the main thread kept processing queued work.
+        self.assertTrue(
+            heartbeats_during_start,
+            "No reader executed on_start -- the test setup is broken",
+        )
+        for name, count in heartbeats_during_start.items():
+            self.assertGreater(
+                count,
+                0,
+                f"Reader '{name}' blocked the MAIN thread for ~{SLOW_STARTUP_S}s "
+                f"during on_start: the wait for reader start-up must happen on the "
+                f"control thread that called start_experiment, not on the main thread",
+            )
