@@ -95,7 +95,7 @@ class TestRecordingManager(UpdatableConfigTest):
     def test_no_empty_record(self):
         """Test the a recording cannot be stopped if none has been started"""
         with self.assertRaises(rm.RMNoRecording):
-            rm.RecordingManager().main().end_recording(self)
+            rm.RecordingManager.main().end_recording(self)
 
     def test_no_double_start(self):
         """Test that a 2nd recording cannot be started when one is already running"""

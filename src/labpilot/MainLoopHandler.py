@@ -80,6 +80,14 @@ class AppHandler(ABC):
         """Initialize the handler. Subclasses may override, calling ``super().__init__()``."""
         super().__init__()
 
+        # Ensures initialization of a single Loop Handler
+        if RecordingManager.main().app_handler is None:
+            RecordingManager.main().app_handler = self
+        else:
+            raise RuntimeError(
+                f"You can instantiate only ONE subclass of `AppHandler`. Existing: '{RecordingManager.main().app_handler.__class__.__name__}'. You are trying to create: '{self.__class__.__name__}'"
+            )
+
     @property
     def has_readers_running(self) -> bool:
         """Returns `True` if at least ONE reader is running"""
@@ -184,6 +192,7 @@ class MainLoop(AppHandler):
 
     def __init__(self):
         """Initialize the loop handler with empty thread/event registries (reserved for subclasses)."""
+        super().__init__()
         self.threads: List[Thread] = []
         self.events: List[Event] = []
 

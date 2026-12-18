@@ -48,6 +48,7 @@ import labpilot._tools.utility_classes as uc
 
 if TYPE_CHECKING:
     from labpilot.GUI.mainGUI import MainWindow
+    from labpilot.MainLoopHandler import AppHandler
 
 
 class RMRecordingInProgress(Exception):
@@ -113,6 +114,7 @@ class RecordingManager(uc.GlobalUniqueInstance):
         self.recorder = None
         self.record_reader_data = True
         self.measurement_id: int | None = None
+        self.app_handler: AppHandler | None = None
         super().__init__()
 
     @property
@@ -246,6 +248,21 @@ class RecordingManager(uc.GlobalUniqueInstance):
         self._recording = None
         self.recorder = None
 
+        # Resets the readers recording index
+        # Find the readers
+        if self.app_handler is not None:
+            r: List[str] = []
+            for reader in self.app_handler.readers:
+                # Reset the
+                reader.recording_save_index = 0
+                if reader.is_running:
+                    r.append(reader.name)
+
+            recording["readers"] = f"[{", ".join(r)}]"
+        else:
+            logger.warning("Readers were not reset!!")
+            recording["readers"] = "[]"
+
         # Stop if we're not saving the data
         if not save_data:
             return None
@@ -261,15 +278,8 @@ class RecordingManager(uc.GlobalUniqueInstance):
                     )
                 )
 
-            # Find the readers
-            r: List[str] = []
-            for reader in mainWindow.mainGuiLoop.readers:
-                if reader.is_running:
-                    r.append(reader.name)
-
-            recording["readers"] = f"[{", ".join(r)}]"
-        else:
-            recording["readers"] = "[]"
+        # else:
+        #    recording["readers"] = "[]"
 
         # Fill the missing values
         recording["end"] = datetime.datetime.now()
