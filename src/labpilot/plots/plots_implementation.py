@@ -6,7 +6,7 @@ import numpy as np
 
 from labpilot.analysis import View
 import labpilot.plots.plot_backend as pb
-from labpilot.plots.plots import GraphSet, GraphSetData, UsePlotBackend
+from labpilot.plots.plots import GraphSet, GraphSetData
 import labpilot.GUI.parameters as params
 import labpilot.GUI.objects as gui_obj
 
@@ -198,15 +198,6 @@ class GeneralPlot(GraphSet):
         self._update_data = udpate_data
         super().__init__(name=name, **kwargs)
 
-    @classmethod
-    def create_figure(cls) -> pb.PlotBackend:
-        """Creates a new, empty plot backend instance.
-
-        Returns:
-            The plot backend to be used by the plot
-        """
-        return UsePlotBackend()
-
     def pre_process_data(self, raw_data: np.ndarray) -> GeneralData:
         """Wraps the raw data without any transformation.
 
@@ -286,15 +277,6 @@ class ProcessedGeneralPlot[T](GraphSet):
         self._prepare_plot = prepare_plot
         self._update_data = udpate_data
         super().__init__(name=name, **kwargs)
-
-    @classmethod
-    def create_figure(cls) -> pb.PlotBackend:
-        """Creates a new, empty plot backend instance.
-
-        Returns:
-            The plot backend to be used by the plot
-        """
-        return UsePlotBackend()
 
     def pre_process_data(self, raw_data: np.ndarray) -> T:
         """Not supported for this plot type.

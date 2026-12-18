@@ -14,16 +14,14 @@ import labpilot.plots.plot_backend as pb
 
 from labpilot import config
 
-if config.use_gui:
-    from labpilot.plots.pyqt_backend import PyQtBackend as UsePlotBackend
 
-    # from labpilot.plots.matplotlib_backend import (
-    #    MatplotlibBackend as UsePlotBackend,
-    # )
-else:
-    from labpilot.plots.matplotlib_backend import (
-        MatplotlibBackend as UsePlotBackend,
-    )
+from labpilot.plots.pyqt_backend import PyQtBackend
+
+# from labpilot.plots.matplotlib_backend import (
+#    MatplotlibBackend as UsePlotBackend,
+# )
+
+from labpilot.plots.matplotlib_backend import MatplotlibBackend
 
 
 class GraphSetData:
@@ -85,7 +83,10 @@ class GraphSet(Generic[Data], ABC):
 
     def init_plots(self):
         """Initialize the plots"""
-        self.figure: pb.PlotBackend = UsePlotBackend()
+        if config.use_gui:
+            self.figure: pb.PlotBackend = PyQtBackend()
+        else:
+            self.figure: pb.PlotBackend = MatplotlibBackend()
         self.prepare_plot(self.figure)
 
     def init_animation(self):
